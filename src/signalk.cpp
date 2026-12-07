@@ -33,6 +33,22 @@ const char *const SK_SUB_PATHS[] = {
   "propulsion.*.oilPressure",
   "propulsion.*.alternatorVoltage",
   "propulsion.*.runTime",
+  "tanks.fuel.*.name",
+  "tanks.fuel.*.currentLevel",
+  "tanks.fuel.*.currentVolume",
+  "tanks.fuel.*.capacity",
+  "tanks.freshWater.*.name",
+  "tanks.freshWater.*.currentLevel",
+  "tanks.freshWater.*.currentVolume",
+  "tanks.freshWater.*.capacity",
+  "tanks.wasteWater.*.name",
+  "tanks.wasteWater.*.currentLevel",
+  "tanks.wasteWater.*.currentVolume",
+  "tanks.wasteWater.*.capacity",
+  "tanks.blackWater.*.name",
+  "tanks.blackWater.*.currentLevel",
+  "tanks.blackWater.*.currentVolume",
+  "tanks.blackWater.*.capacity",
 };
 const size_t SK_SUB_PATH_COUNT = sizeof(SK_SUB_PATHS) / sizeof(SK_SUB_PATHS[0]);
 
@@ -109,6 +125,39 @@ static void applyEngine(const char *path, JsonVariantConst value) {
   else if (!strcmp(field, "runTime")) setValue(m->runTime, value);
 }
 
+static void applyTank(const char *path, JsonVariantConst value) {
+  static const char *const types[] = { "fuel", "freshWater", "wasteWater", "blackWater" };
+  static const char *const fields[] = { "name", "currentLevel", "currentVolume", "capacity" };
+  const char *typeEnd = strchr(path, '.');
+  if (!typeEnd) return;
+  for (size_t i = 0; i < TANK_TYPE_COUNT; ++i) {
+    if (strlen(types[i]) != (size_t)(typeEnd - path) || strncmp(path, types[i], typeEnd - path)) continue;
+    const char *instance = typeEnd + 1;
+    if (!supportedField(instance, fields, sizeof(fields) / sizeof(fields[0]))) return;
+    const char *field = strchr(instance, '.');
+    size_t len = field - instance;
+    TankData &tank = data.tanks[i];
+    if (!len || len >= sizeof tank.id) return;
+    if (tank.id[0] && (strlen(tank.id) != len || strncmp(tank.id, instance, len))) return;
+    if (!tank.id[0]) { memcpy(tank.id, instance, len); tank.id[len] = '\0'; }
+    ++field;
+    if (!strcmp(field, "name")) {
+      const char *name = value.as<const char *>();
+      strlcpy(tank.name, name ? name : "", sizeof tank.name);
+      return;
+    }
+    Val &target = !strcmp(field, "currentLevel") ? tank.currentLevel
+                : !strcmp(field, "currentVolume") ? tank.currentVolume : tank.capacity;
+    // Unknown/invalid readings must not leave a plausible last value behind.
+    target.has = false;
+    if (!value.is<double>()) return;
+    double x = value.as<double>();
+    if (!isfinite(x) || x < 0 || (&target == &tank.currentLevel && x > 1)) return;
+    target.set(x);
+    return;
+  }
+}
+
 static long daysFromCivil(int y, unsigned m, unsigned d) {
   y -= m <= 2;
   const long era = (y >= 0 ? y : y - 399) / 400;
@@ -143,6 +192,7 @@ void applyValue(const char *path, JsonVariantConst val) {
   if (!path) return;
   if (!strncmp(path, "electrical.batteries.", 21)) { applyBattery(path + 21, val); return; }
   if (!strncmp(path, "propulsion.", 11)) { applyEngine(path + 11, val); return; }
+  if (!strncmp(path, "tanks.", 6)) { applyTank(path + 6, val); return; }
   if (val.isNull()) return;
 
   if (!strcmp(path, "navigation.datetime")) {          // GPS-Zeit -> Systemuhr

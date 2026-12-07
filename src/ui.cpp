@@ -27,8 +27,10 @@ static lv_obj_t *lStation, *lHwTime, *lHwHeight, *lNwTime, *lNwHeight, *lTrend, 
 static lv_obj_t *lDepth, *lSog, *lCog, *lAws, *lAwa, *lPress, *lWtemp;
 struct BatteryWidgets { lv_obj_t *tile, *name, *soc, *bar, *voltage, *current, *temperature, *remaining; };
 struct EngineWidgets { lv_obj_t *tile, *name, *state, *rpm, *coolant, *temperature, *oil, *voltage, *hours; };
+struct TankWidgets { lv_obj_t *tile, *name, *kind, *level, *bar, *status, *volume, *capacity; };
 static BatteryWidgets batteries[MAX_BATTERIES];
 static EngineWidgets engines[MAX_ENGINES];
+static TankWidgets tanks[3];
 
 static bool clockValid() { return time(nullptr) > 1700000000; }
 static void fmtLocal(time_t t, char *buf, size_t n) {
@@ -78,6 +80,10 @@ static void applyTheme() {
   for (auto &b : batteries) {
     lv_obj_set_style_bg_color(b.bar, lv_color_hex(th.border), LV_PART_MAIN);
     lv_obj_set_style_bg_color(b.bar, lv_color_hex(th.acc), LV_PART_INDICATOR);
+  }
+  for (auto &t : tanks) {
+    lv_obj_set_style_bg_color(t.bar, lv_color_hex(th.border), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(t.bar, lv_color_hex(th.acc), LV_PART_INDICATOR);
   }
 }
 static void showValue(lv_obj_t *l, const Val &v, const char *fmt, double scale = 1, double offset = 0) {
@@ -180,6 +186,24 @@ static void refreshEngines() {
     showValue(w.hours, m.runTime, "%.1f h", 1.0 / 3600);
   }
 }
+static void refreshTanks() {
+  const TankType sewage = data.tanks[TANK_BLACK_WATER].id[0] ? TANK_BLACK_WATER : TANK_WASTE_WATER;
+  const TankType types[] = { TANK_FUEL, TANK_FRESH_WATER, sewage };
+  for (size_t i = 0; i < 3; ++i) {
+    auto &w = tanks[i]; const auto &t = data.tanks[types[i]];
+    setText(w.name, t.name[0] ? t.name : (t.id[0] ? t.id : "Keine Tankdaten"));
+    setText(w.kind, i == 2 && t.id[0] ? (sewage == TANK_BLACK_WATER ? "Schwarzwasser" : "Grauwasser") : "");
+    showValue(w.level, t.currentLevel, "%.0f %%", 100);
+    lv_bar_set_value(w.bar, t.currentLevel.has ? (int)lround(t.currentLevel.v * 100) : 0, LV_ANIM_OFF);
+    lv_obj_set_style_opa(w.bar, t.currentLevel.fresh() ? LV_OPA_COVER : LV_OPA_40, 0);
+    setText(w.status, !t.currentLevel.has ? "Fuellstand unbekannt" : (t.currentLevel.fresh() ? "Fuellstand" : "Fuellstand veraltet"));
+    showValue(w.volume, t.currentVolume, "%.0f l", 1000);
+    char text[64];
+    if (t.capacity.has) snprintf(text, sizeof text, "Kapazitaet: %.0f l", t.capacity.v * 1000);
+    else snprintf(text, sizeof text, "Kapazitaet: --");
+    setText(w.capacity, text);
+  }
+}
 void uiRefresh() {
   char text[96];
   if (clockValid()) fmtLocal(time(nullptr), text, sizeof text); else snprintf(text, sizeof text, "--:--");
@@ -191,8 +215,10 @@ void uiRefresh() {
     setText(lPos, text); setStale(lPos, data.lat.fresh() && data.lon.fresh());
     refreshNavigation();
   } else {
-    setText(lPos, currentPage == UI_BATTERIES ? "Batterien" : "Motoren"); setStale(lPos, true);
-    if (currentPage == UI_BATTERIES) refreshBatteries(); else refreshEngines();
+    setText(lPos, currentPage == UI_BATTERIES ? "Batterien" : (currentPage == UI_ENGINES ? "Motoren" : "Tanks")); setStale(lPos, true);
+    if (currentPage == UI_BATTERIES) refreshBatteries();
+    else if (currentPage == UI_ENGINES) refreshEngines();
+    else refreshTanks();
   }
   switch (linkState) {
     case LINK_NO_WIFI: setText(lStatus, LV_SYMBOL_WIFI " kein WLAN"); break;
@@ -211,8 +237,8 @@ void uiSetPage(UiPage page) {
     if (i == page) lv_obj_remove_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
   }
-  static const char *const titles[] = { "NAVIGATION", "BATTERIEN", "MOTOREN" };
-  char text[64]; snprintf(text, sizeof text, LV_SYMBOL_LEFT "   %s  %d/3   " LV_SYMBOL_RIGHT, titles[page], page + 1);
+  static const char *const titles[] = { "NAVIGATION", "BATTERIEN", "MOTOREN", "TANKS" };
+  char text[64]; snprintf(text, sizeof text, LV_SYMBOL_LEFT "   %s  %d/%d   " LV_SYMBOL_RIGHT, titles[page], page + 1, UI_PAGE_COUNT);
   setText(lPage, text);
   setText(lHint, page == UI_BATTERIES ? "+ Entladen / - Laden" : "");
   uiRefresh();
@@ -281,6 +307,23 @@ static void buildEngines() {
     w.hours = engineRow(w.tile, "Betriebsstd.", 316);
   }
 }
+static void buildTanks() {
+  static const char *const titles[] = { "KRAFTSTOFF", "FRISCHWASSER", "SCHMUTZWASSER" };
+  for (size_t i = 0; i < 3; ++i) {
+    auto &w = tanks[i];
+    w.tile = mkTile(pages[UI_TANKS], 8 + i * 264, 0, 256, 400, titles[i]);
+    w.name = positionedLabel(w.tile, F_S, false, "Keine Tankdaten", 0, 32);
+    lv_obj_set_width(w.name, lv_pct(100)); lv_label_set_long_mode(w.name, LV_LABEL_LONG_DOT);
+    w.kind = positionedLabel(w.tile, F_XS, true, "", 0, 60);
+    w.level = mkLabel(w.tile, F_L, false, "--"); lv_obj_align(w.level, LV_ALIGN_TOP_MID, 0, 104);
+    w.bar = lv_bar_create(w.tile); lv_obj_set_pos(w.bar, 0, 172); lv_obj_set_size(w.bar, lv_pct(100), 24);
+    lv_obj_remove_flag(w.bar, LV_OBJ_FLAG_CLICKABLE);
+    w.status = positionedLabel(w.tile, F_XS, true, "", 0, 208);
+    positionedLabel(w.tile, F_S, true, "Inhalt", 0, 264);
+    w.volume = positionedLabel(w.tile, F_M, false, "--", 0, 290);
+    w.capacity = positionedLabel(w.tile, F_XS, true, "Kapazitaet: --", 0, 354);
+  }
+}
 void uiBuild() {
   lv_obj_t *scr = lv_screen_active();
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
@@ -322,7 +365,7 @@ void uiBuild() {
   lPress = mkLabel(t, F_L, false, "----");             lv_obj_align(lPress, LV_ALIGN_TOP_LEFT, 0, 36);
   lWtemp = mkLabel(t, F_S, false, "Wasser --");        lv_obj_align(lWtemp, LV_ALIGN_BOTTOM_LEFT, 0, -6);
 
-  buildBatteries(); buildEngines();
+  buildBatteries(); buildEngines(); buildTanks();
   lPage = mkLabel(scr, F_XS, true, ""); lv_obj_align(lPage, LV_ALIGN_BOTTOM_MID, 0, -6);
   lHint = mkLabel(scr, F_XS, true, ""); lv_obj_align(lHint, LV_ALIGN_BOTTOM_LEFT, 12, -6);
   applyTheme(); uiSetPage(UI_NAVIGATION);

@@ -4,7 +4,7 @@
 
 [GitHub](https://github.com/rainerrichter/Kielio) · [Build-Prüfung](https://github.com/rainerrichter/Kielio/actions/workflows/ci.yml) · [Apache-2.0](LICENSE)
 
-Signal-K-Anzeige mit drei Seiten: Navigation, Batterien und Motoren auf einem
+Signal-K-Anzeige mit vier Seiten: Navigation, Batterien, Motoren und Tanks auf einem
 **Waveshare ESP32-S3-Touch-LCD-4.3B(-BOX)** (800×480, Touch).
 
 ![Tagmodus](docs/preview_tag.png)
@@ -16,6 +16,10 @@ Signal-K-Anzeige mit drei Seiten: Navigation, Batterien und Motoren auf einem
 | Batterien | Motoren |
 |---|---|
 | ![Batterien](docs/preview_batterien.png) | ![Motoren](docs/preview_motoren.png) |
+
+| Tanks | Tanks im Nachtmodus |
+|---|---|
+| ![Tanks](docs/preview_tanks.png) | ![Tanks Nacht](docs/preview_tanks_nacht.png) |
 
 Die Bilder sind echte Renderings des UI-Codes (`src/ui.cpp`) mit Beispieldaten,
 erzeugt auf dem PC mit `preview/build.sh`. Auf dem Gerät können Farben und Schärfe leicht abweichen.
@@ -56,7 +60,7 @@ Bibliotheken LVGL 9.5, ArduinoJson und WebSockets automatisch herunter (mehrere 
 
 ## Bedienung
 
-- **Nach links wischen:** Navigation → Batterien → Motoren → Navigation.
+- **Nach links wischen:** Navigation → Batterien → Motoren → Tanks → Navigation.
 - **Nach rechts wischen:** zurück, ebenfalls im Umlauf. Seitenwechsel ohne Animation.
 - **Kurz tippen:** Tag ↔ Nacht (Rotlicht)
 - **Lange drücken:** Beleuchtung aus; kurz tippen schaltet wieder ein
@@ -74,6 +78,22 @@ Betriebsstunden. Bei nur einer Batterie oder einem Motor füllt die Karte die Br
 Es werden gezielt die passenden Felder unter `electrical.batteries.<ID>.*` und
 `propulsion.<ID>.*` abonniert. Einheiten werden von Signal K (Hz, K, Pa, s und
 Ladezustand als Verhältnis) in U/min, °C, bar, Stunden und Prozent umgerechnet.
+
+Die Tankseite zeigt Kraftstoff, Frischwasser und Schmutzwasser jeweils mit
+Prozentwert und Füllbalken. Inhalt und Kapazität erscheinen in Litern, wenn der
+Server diese Werte liefert. Fehlende oder ungültige Füllstände erscheinen als
+`--`; nach 15 Sekunden ohne Aktualisierung werden die Werte ausgegraut und der
+Füllstand als veraltet beschriftet. Auch ein leerer Tank (`0 %`) ist ein gültiger Wert.
+
+Verwendet werden die [standardisierten Signal-K-Tankpfade](https://github.com/SignalK/specification/blob/master/schemas/groups/tanks.json)
+`tanks.fuel.<ID>`, `tanks.freshWater.<ID>`, `tanks.blackWater.<ID>` und
+`tanks.wasteWater.<ID>` mit den Feldern `name`, `currentLevel`, `currentVolume`
+und `capacity`. Je Typ wird die erste erkannte Instanz angezeigt. `currentLevel`
+ist ein Verhältnis von 0 bis 1; Volumen und Kapazität werden von m³ in Liter
+umgerechnet. Die Schmutzwasser-Karte zeigt bevorzugt **Schwarzwasser**, sonst
+**Grauwasser**, und nennt den verwendeten Typ ausdrücklich. Beide Typen werden
+getrennt gespeichert und nicht zusammengerechnet. Sind beide vorhanden, wird
+der Grauwassertank auf dieser Seite nicht zusätzlich angezeigt.
 
 ## Lokaler Demo-Test
 
@@ -106,6 +126,9 @@ rund 6,4 m Tiefe, 5,5 kn Fahrt, 245° Kurs, 14 kn scheinbarer Wind, 1013 hPa und
 8,6 °C Wasser. Tiefe, Fahrt, Kurs und Wind ändern sich langsam.
 Zusätzlich simuliert die Demo die Batterien Verbraucher, Starter und Bugstrahl
 sowie zwei laufende Motoren (BB/StB) mit etwa 2200 U/min.
+Die Tankseite erhält einen Dieseltank (150 l, etwa 71 %), einen Frischwassertank
+(240 l, etwa 38 %) und einen Schwarzwassertank (60 l, etwa 64 %). Die Füllstände
+ändern sich langsam; alle Werte sind simuliert.
 Der normale Build `pio run -e ws43b -t upload` verwendet weiterhin die Serveradresse
 aus `src/config.h` (standardmäßig `10.10.10.1`).
 
@@ -135,8 +158,9 @@ aus `src/config.h` (standardmäßig `10.10.10.1`).
 
 Benötigt einen C/C++-Compiler, `ar` und Python 3; `git` nur, wenn die Bibliotheken
 noch nicht über PlatformIO vorhanden sind. Keine zusätzlichen Python-Pakete nötig.
-Die Vorschau prüft auch den Signal-K-Parser, Einheiten, veraltete Werte und die
-Wisch-/Tipp-/Langdruckbedienung mit simulierten LVGL-Touchereignissen.
+Die Vorschau prüft auch den Signal-K-Parser, Einheiten, veraltete Werte, Tanktypen
+und ungültige Füllstände sowie die Wisch-/Tipp-/Langdruckbedienung über alle vier
+Seiten mit simulierten LVGL-Touchereignissen.
 
 ## Stromversorgung
 

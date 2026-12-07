@@ -101,6 +101,10 @@ int main(int argc, char **argv) {
   // 1) Startzustand: noch keine Daten, keine Verbindung
   linkState = LINK_NO_SIGNALK;
   render(); savePpm((std::string(out) + "/preview_start.ppm").c_str());
+  uiSetPage(UI_TANKS); render(); savePpm((std::string(out) + "/preview_tanks_start.ppm").c_str());
+  assert(findText(lv_screen_active(), "Keine Tankdaten"));
+  assert(findText(lv_screen_active(), "Fuellstand unbekannt"));
+  uiSetPage(UI_NAVIGATION);
 
   // 2) Beispieldaten als Signal-K-Delta (SI-Einheiten wie im Signal K Standard)
   time_t now = time(nullptr);
@@ -145,6 +149,16 @@ int main(int argc, char **argv) {
     number(prefix + ".temperature", 357.15); number(prefix + ".oilPressure", 280000);
     number(prefix + ".alternatorVoltage", 14.2); number(prefix + ".runTime", 1234.5 * 3600);
   }
+  const char *tankTypes[] = { "fuel", "freshWater", "blackWater" };
+  const char *tankNames[] = { "Diesel", "Trinkwasser", "Faekalientank" };
+  const double tankLevels[] = { 0.71, 0.38, 0.64 };
+  const double tankCapacities[] = { 0.150, 0.240, 0.060 };
+  for (int i = 0; i < 3; ++i) {
+    std::string prefix = std::string("tanks.") + tankTypes[i] + ".0";
+    text(prefix + ".name", tankNames[i]); number(prefix + ".currentLevel", tankLevels[i]);
+    number(prefix + ".capacity", tankCapacities[i]);
+    number(prefix + ".currentVolume", tankCapacities[i] * tankLevels[i]);
+  }
   int n = applyDelta(doc);
   printf("Delta: %d Werte uebernommen\n", n);
   linkState = LINK_OK;
@@ -165,14 +179,23 @@ int main(int argc, char **argv) {
   assert(findText(lv_screen_active(), "2200")); assert(findText(lv_screen_active(), "2.8 bar"));
   assert(findText(lv_screen_active(), "1234.5 h"));
   uiSetNight(true); render(); savePpm((std::string(out) + "/preview_motoren_nacht.ppm").c_str());
+  uiSetNight(false);
+  uiSetPage(UI_TANKS); render(); savePpm((std::string(out) + "/preview_tanks.ppm").c_str());
+  assert(findText(lv_screen_active(), "71 %")); assert(findText(lv_screen_active(), "38 %"));
+  assert(findText(lv_screen_active(), "64 %")); assert(findText(lv_screen_active(), "Schwarzwasser"));
+  assert(findText(lv_screen_active(), "106 l")); assert(findText(lv_screen_active(), "Kapazitaet: 240 l"));
+  uiSetNight(true); render(); savePpm((std::string(out) + "/preview_tanks_nacht.ppm").c_str());
 
   // Exercise actual LVGL touch processing, including slow drags and tap/hold separation.
   uiSetNight(false); uiSetPage(UI_NAVIGATION); render();
   swipe(indev, true); assert(uiGetPage() == UI_BATTERIES && !uiIsNight() && backlightOn);
   swipe(indev, true); assert(uiGetPage() == UI_ENGINES && !uiIsNight());
+  swipe(indev, true); assert(uiGetPage() == UI_TANKS && !uiIsNight());
   swipe(indev, true); assert(uiGetPage() == UI_NAVIGATION);
+  swipe(indev, false); assert(uiGetPage() == UI_TANKS);
   swipe(indev, false); assert(uiGetPage() == UI_ENGINES);
   tap(indev); assert(uiIsNight());
+  swipe(indev, true, 80); assert(uiGetPage() == UI_TANKS && uiIsNight() && backlightOn);
   swipe(indev, true, 80); assert(uiGetPage() == UI_NAVIGATION && uiIsNight() && backlightOn);
   touch(indev, 400, 240, true);
   for (int i = 0; i < 8; ++i) touch(indev, 400, 240, true, 100);
@@ -198,6 +221,48 @@ int main(int argc, char **argv) {
   value.set(0.78); applyValue("electrical.batteries.service.capacity.stateOfCharge", value.as<JsonVariantConst>());
   printf("Parser: Batterie-/Motorinstanzen, Kapazitaetsgrenzen und Nullwerte OK\n");
 
+  // Tank categories must stay separate; malformed/extra instances cannot replace
+  // the displayed tank. Invalid readings are unknown, including explicit nulls.
+  BoatData savedData = data;
+  assert(!strcmp(data.tanks[TANK_FUEL].id, "0"));
+  assert(fabs(data.tanks[TANK_FRESH_WATER].capacity.v - 0.240) < 1e-9);
+  value.set(0.9); applyValue("tanks.fuel.01.currentLevel", value.as<JsonVariantConst>());
+  assert(data.tanks[TANK_FUEL].currentLevel.v == 0.71);
+  for (const char *path : { "tanks.wasteWater.bad.unsupported", "tanks.wasteWater..currentLevel",
+                           "tanks.wasteWater.bad.deep.currentLevel", "tanks.wasteWater.currentLevel",
+                           "tanks.unknown.0.currentLevel" }) {
+    applyValue(path, value.as<JsonVariantConst>());
+    assert(!data.tanks[TANK_WASTE_WATER].id[0]);
+  }
+  std::string longPath = "tanks.wasteWater." + std::string(64, 'x') + ".currentLevel";
+  applyValue(longPath.c_str(), value.as<JsonVariantConst>());
+  assert(!data.tanks[TANK_WASTE_WATER].id[0]);
+  value.set(0.23); applyValue("tanks.wasteWater.grey.currentLevel", value.as<JsonVariantConst>());
+  assert(data.tanks[TANK_WASTE_WATER].currentLevel.v == 0.23);
+  uiSetPage(UI_TANKS); render(); assert(findText(lv_screen_active(), "Schwarzwasser"));
+  assert(!findText(lv_screen_active(), "Grauwasser"));
+  data.tanks[TANK_BLACK_WATER] = TankData{};
+  render(); assert(findText(lv_screen_active(), "Grauwasser")); assert(findText(lv_screen_active(), "23 %"));
+  data = savedData;
+  for (double invalid : { -0.1, 1.01, INFINITY * 1.0, NAN * 1.0 }) {
+    value.set(invalid); applyValue("tanks.fuel.0.currentLevel", value.as<JsonVariantConst>());
+    assert(!data.tanks[TANK_FUEL].currentLevel.has);
+  }
+  value.set("broken"); applyValue("tanks.fuel.0.currentLevel", value.as<JsonVariantConst>());
+  assert(!data.tanks[TANK_FUEL].currentLevel.has);
+  value.set(nullptr); applyValue("tanks.fuel.0.currentVolume", value.as<JsonVariantConst>());
+  assert(!data.tanks[TANK_FUEL].currentVolume.has);
+  value.set(-1); applyValue("tanks.fuel.0.capacity", value.as<JsonVariantConst>());
+  assert(!data.tanks[TANK_FUEL].capacity.has);
+  render(); assert(findText(lv_screen_active(), "Fuellstand unbekannt"));
+  for (double edge : { 0.0, 1.0 }) {
+    value.set(edge); applyValue("tanks.fuel.0.currentLevel", value.as<JsonVariantConst>());
+    assert(data.tanks[TANK_FUEL].currentLevel.has && data.tanks[TANK_FUEL].currentLevel.v == edge);
+    render(); assert(findText(lv_screen_active(), edge == 0 ? "0 %" : "100 %"));
+  }
+  data = savedData;
+  printf("Parser/UI: Tanktypen, Grau-/Schwarzwasser, Liter, Instanzgrenzen und ungueltige Werte OK\n");
+
   // 3) Tiefe/Wind seit 30 s nicht mehr aktualisiert -> ausgegraut
   uiSetNight(false);
   uiSetPage(UI_NAVIGATION);
@@ -209,6 +274,9 @@ int main(int argc, char **argv) {
   assert(lv_obj_get_style_text_opa(findText(lv_screen_active(), "78 %"), LV_PART_MAIN) == LV_OPA_40);
   uiSetPage(UI_ENGINES); render();
   assert(lv_obj_get_style_text_opa(findText(lv_screen_active(), "2200"), LV_PART_MAIN) == LV_OPA_40);
+  uiSetPage(UI_TANKS); render(); savePpm((std::string(out) + "/preview_tanks_veraltet.ppm").c_str());
+  assert(lv_obj_get_style_text_opa(findText(lv_screen_active(), "71 %"), LV_PART_MAIN) == LV_OPA_40);
+  assert(findText(lv_screen_active(), "Fuellstand veraltet"));
   lv_mem_monitor_t memory; lv_mem_monitor(&memory);
   printf("LVGL-Speicher: %u Bytes maximal belegt, %u Bytes frei\n", (unsigned)memory.max_used, (unsigned)memory.free_size);
   return 0;

@@ -26,7 +26,7 @@ Hardware tests still require a physical board.
 
 - `src/main.cpp` handles board startup, Wi-Fi reconnects, WebSocket subscriptions
   and tide REST requests. `src/signalk.cpp` and `src/data.h` handle Signal K data;
-  `src/ui.cpp` contains the three display pages and touch interaction.
+  `src/ui.cpp` contains the four display pages and touch interaction.
 - Protect shared UI/data access with `esp_lv_adapter_lock()`; the LVGL timer
   callback already holds the lock. Refresh only the active page and keep swipe
   transitions without animation.
@@ -38,6 +38,11 @@ Hardware tests still require a physical board.
   occupies three bytes. The current setup uses DIRECT rendering, two framebuffers,
   a 12 MHz pixel clock and 20-line bounce buffers on a board with 16 MB flash
   and 8 MB Octal PSRAM.
+- The LVGL pool is 96 KiB for the four pages. Check peak memory use in the desktop
+  preview when adding widgets, and verify remaining heap on physical hardware.
+- Tank levels use Signal K ratios (0–1) and volumes use cubic metres internally.
+  Keep grey/black water and tank instance IDs separate; the sewage card prefers
+  the first black-water instance and otherwise shows the first grey-water instance.
 - The SDK is pinned to Arduino 3.1.3 / ESP-IDF 5.3.2. Validate any SDK change with
   the RGB source and link-map checks below and physical hardware tests.
 

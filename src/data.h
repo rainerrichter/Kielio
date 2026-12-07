@@ -15,6 +15,15 @@ struct Val {
 constexpr size_t MAX_BATTERIES = 3;
 constexpr size_t MAX_ENGINES = 2;
 
+enum TankType { TANK_FUEL, TANK_FRESH_WATER, TANK_WASTE_WATER, TANK_BLACK_WATER, TANK_TYPE_COUNT };
+
+// First discovered instance per type; grey and black water are kept separate.
+struct TankData {
+  char id[64] = "";
+  char name[48] = "";
+  Val currentLevel, currentVolume, capacity;
+};
+
 struct BatteryData {
   char id[64] = "";
   char name[48] = "";
@@ -37,6 +46,7 @@ struct BoatData {
   char   station[48] = "";
   BatteryData batteries[MAX_BATTERIES];
   EngineData engines[MAX_ENGINES];
+  TankData tanks[TANK_TYPE_COUNT];
 };
 
 extern BoatData data;

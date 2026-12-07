@@ -91,6 +91,18 @@ function publish() {
     values[`${prefix}.alternatorVoltage`] = 14.2;
     values[`${prefix}.runTime`] = hours * 3600 + phase;
   }
+  for (const [type, name, capacity, baseLevel] of [
+    ['fuel', 'Diesel', 0.150, 0.71],
+    ['freshWater', 'Trinkwasser', 0.240, 0.38],
+    ['blackWater', 'Faekalientank', 0.060, 0.64]
+  ]) {
+    const prefix = `tanks.${type}.0`;
+    const level = baseLevel + 0.02 * Math.sin(phase / 25);
+    values[`${prefix}.name`] = name;
+    values[`${prefix}.capacity`] = capacity;
+    values[`${prefix}.currentLevel`] = level;
+    values[`${prefix}.currentVolume`] = capacity * level;
+  }
   server.app.handleMessage('Kielio-Demo', {
     context: 'vessels.self',
     updates: [{ timestamp: new Date().toISOString(), values: Object.entries(values).map(([path, value]) => ({ path, value })) }]
