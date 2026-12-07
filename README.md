@@ -37,7 +37,10 @@ Internet → signalk-tides ──┼─► Signal K Server (Raspberry Pi, Port 3
    Vorhersagen lokal mit Slackwater und benötigt keinen API-Schlüssel. Ältere Versionen
    verwenden andere Datenquellen; am Bootsserver die installierte Version prüfen.
    Im **Data Browser** prüfen, dass `environment.tide.*` ankommt.
-2. Ist **Security** aktiv: *Security → Settings* → **„Allow Readonly Access“** einschalten.
+2. Einen aktuellen, gepatchten Signal-K-Server verwenden. Ist **Security** aktiv:
+   *Security → Settings* → **„Allow Readonly Access“** einschalten. Das erlaubt
+   anonymen Lesezugriff im Netzwerk; nur im vertrauenswürdigen Bord-WLAN verwenden
+   (siehe [Sicherheit](#sicherheit)).
 3. Dem Pi eine **feste IP** geben (OpenPlotter-Hotspot meist `10.10.10.1`).
 
 ## 2. Projekt in VS Code öffnen
@@ -75,7 +78,9 @@ Ladezustand als Verhältnis) in U/min, °C, bar, Stunden und Prozent umgerechnet
 ## Lokaler Demo-Test
 
 Ein separat installierter [Signal-K-Server](https://github.com/SignalK/signalk-server) kann
-simulierte Daten für alle Anzeigefelder liefern. Den Installationsordner übergeben:
+simulierte Daten für alle Anzeigefelder liefern. Der Server selbst ist nicht im
+Projekt enthalten; mitgeliefert wird nur das Demo-Skript. Eine aktuelle, gepatchte
+Serverversion verwenden (siehe [Sicherheit](#sicherheit)). Den Installationsordner übergeben:
 
 ```bash
 node tools/signalk_demo.cjs /pfad/zum/signalk-server
@@ -138,6 +143,31 @@ Wisch-/Tipp-/Langdruckbedienung mit simulierten LVGL-Touchereignissen.
 Laut Waveshare: USB-C 5 V **oder** DC 7–36 V → direkt am 12-V-Bordnetz möglich,
 mit eigener kleiner Sicherung.
 
+## Sicherheit
+
+Kielio liest Daten aus Signal K und sendet keine Steuerbefehle an Motoren oder
+Batteriesysteme. Die Verbindung verwendet derzeit **unverschlüsseltes HTTP und
+WebSocket ohne Geräteauthentifizierung**. TLS und Zugriffstoken sind geplant,
+aber noch nicht implementiert.
+
+- Display und Server nur in einem vertrauenswürdigen Bord-WLAN betreiben, vom
+  Gäste-WLAN trennen und keine Internet-Portfreigabe für Signal K einrichten.
+- Den separat betriebenen Signal-K-Server aktuell halten. Die kritische
+  [Sicherheitslücke GHSA-4xm8-rg9h-jhq2](https://github.com/SignalK/signalk-server/security/advisories/GHSA-4xm8-rg9h-jhq2)
+  wurde in Serverversion 2.34.0 behoben; eine aktuelle, gepatchte Version verwenden.
+- `src/secrets.h`, `platformio.local.ini` und `.pio/` sind von Git ausgeschlossen.
+  Persönlich kompilierte Firmware kann dennoch WLAN-Zugangsdaten enthalten und
+  darf mit diesen Zugangsdaten nicht als öffentlicher Download veröffentlicht werden.
+- `Signal K OK` bestätigt die Verbindung, nicht die Aktualität der Messwerte.
+  Die bisherige Alterserkennung verwendet die Empfangszeit, nicht den Zeitstempel
+  des Servers. Tidenwerte werden bislang nicht als veraltet markiert.
+- Kielio vorerst als zusätzliche Anzeige verwenden. Die angezeigte Tiefe ist
+  die Tiefe unter dem Geber (`environment.depth.belowTransducer`), nicht unter
+  dem Kiel. Sensorzuordnung, Einheiten und Vorzeichen am echten Boot prüfen;
+  Motorwarnungen und Batterieschutz bleiben Aufgabe der jeweiligen Systeme.
+
+Hinweise zum vertraulichen Melden von Sicherheitsproblemen: [SECURITY.md](SECURITY.md).
+
 ## Fehlersuche
 
 | Anzeige oben rechts | Ursache |
@@ -163,6 +193,26 @@ mit eigener kleiner Sicherung.
   jedem VSYNC und behält die Wiederherstellung bei tatsächlichem Bedarf bei.
   Nach der Korrektur aktuell ruhiges Bild bestätigt; noch keine Langzeitfreigabe.
   Details: [RGB-Treiber](lib/esp_lcd_rgb_override/README.md).
+
+## Nächste geplante Schritte
+
+Die folgenden Punkte sind geplant und noch nicht abgeschlossen:
+
+1. [ ] **Datenqualität sichtbar machen:** Signal-K-Kontext, Zeitstempel, Nullwerte
+   und Wertebereiche prüfen; veraltete oder ungültige Daten deutlich kennzeichnen.
+   Für Tidenvorhersagen eine passende Gültigkeitsprüfung ergänzen.
+2. [ ] **Verschlüsselte Verbindung ergänzen:** konfigurierbares TLS für den
+   WebSocket-Datenstrom (`wss://`) und REST-Abfragen (`https://`) mit Prüfung des
+   Serverzertifikats. Einrichtung einer lokalen Zertifizierungsstelle für den
+   Bordserver dokumentieren und die Uhrzeitversorgung für die Zertifikatsprüfung
+   auch ohne Internet klären.
+3. [ ] **Geräteauthentifizierung ergänzen:** optionales Signal-K-Zugriffstoken mit
+   ausschließlich Leserechten für beide Verbindungen unterstützen.
+4. [ ] **Bordbetrieb absichern:** autonomen Kaltstart ohne Rechner, längeren
+   Dauerlauf, WLAN-Ausfall und Wiederverbindung sowie TLS-Speicherbedarf und
+   Zertifikatsfehler auf dem Display testen. Anschließend die echten Batterie-,
+   Motor- und Navigationsdaten am Bootsserver prüfen und das gelegentliche
+   Zeilenzucken im Dauerlauf beobachten.
 
 ## Entwicklung und Beiträge
 
