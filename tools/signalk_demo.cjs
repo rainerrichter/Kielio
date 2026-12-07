@@ -1,0 +1,118 @@
+// Startet den vorhandenen Signal-K-Server mit simulierten Kielio-Daten.
+// Aufruf: node tools/signalk_demo.cjs [Pfad/zum/signalk-server]
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const { randomBytes } = require('node:crypto');
+
+const serverDir = path.resolve(process.argv[2] || process.env.KIELIO_SIGNALK_SERVER || path.join(__dirname, '../.pio/signalk-server/node_modules/signalk-server'));
+const runtimeDir = path.resolve(__dirname, '../.pio/signalk-demo');
+fs.mkdirSync(runtimeDir, { recursive: true });
+// Eigene Konfiguration; der vorhandene Server und ~/.signalk bleiben unveraendert.
+process.env.SIGNALK_NODE_CONFIG_DIR = runtimeDir;
+process.env.SIGNALK_DISABLE_SERVER_UPDATES = '1';
+const securityConfig = {
+  immutableConfig: true,
+  allow_readonly: true,
+  allowNewUserRegistration: false,
+  allowDeviceAccessRequests: false,
+  expiration: '1d',
+  secretKey: randomBytes(32).toString('hex'),
+  users: [],
+  devices: []
+};
+fs.writeFileSync(path.join(runtimeDir, 'security.json'), JSON.stringify(securityConfig), { mode: 0o600 });
+
+const Server = require(serverDir);
+const server = new Server({
+  securityConfig,
+  config: {
+    appPath: serverDir,
+    configPath: runtimeDir,
+    settings: {
+      port: 3000,
+      mdns: false,
+      pipedProviders: [],
+      interfaces: { plugins: false },
+      security: { strategy: './tokensecurity' }
+    },
+    defaults: { vessels: { self: {
+      name: 'Kielio DEMO',
+      uuid: 'urn:mrn:signalk:uuid:bd430000-0000-4000-8000-000000000001'
+    } } }
+  }
+});
+
+const startedAt = Date.now();
+const highTime = new Date(startedAt + (2 * 60 + 14) * 60000).toISOString();
+const lowTime = new Date(startedAt + (8 * 60 + 27) * 60000).toISOString();
+function publish() {
+  const phase = (Date.now() - startedAt) / 1000;
+  const values = {
+    'navigation.datetime': new Date().toISOString(),
+    'navigation.position': { latitude: 53.8721, longitude: 8.7065 },
+    'navigation.speedOverGround': 2.83 + 0.15 * Math.sin(phase / 8),
+    'navigation.courseOverGroundTrue': (245 + 3 * Math.sin(phase / 12)) * Math.PI / 180,
+    'environment.depth.belowTransducer': 6.4 + 0.3 * Math.sin(phase / 10),
+    'environment.wind.speedApparent': 7.2 + 0.4 * Math.sin(phase / 7),
+    'environment.wind.angleApparent': (-45 + 5 * Math.sin(phase / 9)) * Math.PI / 180,
+    'environment.outside.pressure': 101320,
+    'environment.water.temperature': 281.75,
+    'environment.tide.stationName': 'DEMO Cuxhaven',
+    'environment.tide.heightHigh': 3.42,
+    'environment.tide.heightLow': 0.31,
+    'environment.tide.heightNow': 2.08,
+    'environment.tide.timeHigh': highTime,
+    'environment.tide.timeLow': lowTime
+  };
+  for (const [id, name, voltage, current, soc, temperature, remaining] of [
+    ['service', 'Verbraucher', 12.65, 6.4, 0.78, 296.15, 46800],
+    ['starter', 'Starter', 14.15, -0.8, 0.99, 295.15, null],
+    ['bow', 'Bugstrahl', 12.82, 0.4, 0.91, 294.15, 108000]
+  ]) {
+    const prefix = `electrical.batteries.${id}`;
+    values[`${prefix}.name`] = name;
+    values[`${prefix}.voltage`] = voltage + 0.02 * Math.sin(phase / 11);
+    values[`${prefix}.current`] = current + 0.1 * Math.sin(phase / 8);
+    values[`${prefix}.capacity.stateOfCharge`] = soc;
+    values[`${prefix}.temperature`] = temperature;
+    values[`${prefix}.capacity.timeRemaining`] = remaining;
+  }
+  for (const [id, name, rpm, hours] of [
+    ['port', 'Motor BB', 2200, 1234.5], ['starboard', 'Motor StB', 2180, 1228.3]
+  ]) {
+    const prefix = `propulsion.${id}`;
+    values[`${prefix}.label`] = name;
+    values[`${prefix}.state`] = 'started';
+    values[`${prefix}.revolutions`] = (rpm + 25 * Math.sin(phase / 10)) / 60;
+    values[`${prefix}.coolantTemperature`] = 355.15 + Math.sin(phase / 18);
+    values[`${prefix}.temperature`] = 357.15;
+    values[`${prefix}.oilPressure`] = 280000 + 5000 * Math.sin(phase / 15);
+    values[`${prefix}.alternatorVoltage`] = 14.2;
+    values[`${prefix}.runTime`] = hours * 3600 + phase;
+  }
+  server.app.handleMessage('Kielio-Demo', {
+    context: 'vessels.self',
+    updates: [{ timestamp: new Date().toISOString(), values: Object.entries(values).map(([path, value]) => ({ path, value })) }]
+  });
+}
+
+let timer;
+server.start().then(() => {
+  publish();
+  timer = setInterval(publish, 1000);
+  console.log('Kielio DEMO: simulierte Daten jede Sekunde; keine Navigationsdaten.');
+  for (const addresses of Object.values(os.networkInterfaces())) {
+    for (const address of addresses || []) {
+      if (address.family === 'IPv4' && !address.internal) console.log(`Demo-Server: http://${address.address}:3000`);
+    }
+  }
+}).catch(error => { console.error(error); process.exit(1); });
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, async () => {
+    clearInterval(timer);
+    await server.stop();
+    process.exit(0);
+  });
+}

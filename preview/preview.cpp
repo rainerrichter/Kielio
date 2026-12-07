@@ -1,4 +1,4 @@
-// Rendert die BordDisplay-Oberflaeche auf dem PC in PNG-Dateien.
+// Rendert die Kielio-Oberflaeche auf dem PC in PNG-Dateien.
 // Benutzt unveraendert src/ui.cpp und src/signalk.cpp; die Beispieldaten
 // laufen als echte Signal-K-Delta-Nachricht durch den Parser.
 #include <lvgl.h>
@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <cassert>
+#include <cmath>
 #include "data.h"
 #include "signalk.h"
 #include "ui.h"
@@ -15,7 +17,33 @@ BoatData data;
 volatile LinkState linkState = LINK_OK;
 static uint32_t fakeMs = 100000;          // simulierte millis()
 uint32_t millis() { return fakeMs; }
-void uiSetBacklight(bool) {}
+static bool backlightOn = true;
+void uiSetBacklight(bool on) { backlightOn = on; }
+static lv_indev_data_t touchData;
+static void touchRead(lv_indev_t *, lv_indev_data_t *out) { *out = touchData; }
+static void touch(lv_indev_t *indev, int x, int y, bool down, uint32_t elapsed = 30) {
+  fakeMs += elapsed;
+  touchData.point = { x, y };
+  touchData.state = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+  lv_indev_read(indev);
+  lv_timer_handler();
+}
+static void swipe(lv_indev_t *indev, bool left, uint32_t stepMs = 30) {
+  int x = left ? 650 : 150;
+  touch(indev, x, 240, true);
+  for (int i = 1; i <= 10; ++i) touch(indev, x + (left ? -1 : 1) * i * 40, 240, true, stepMs);
+  touch(indev, left ? 250 : 550, 240, false);
+}
+static void tap(lv_indev_t *indev) {
+  touch(indev, 400, 240, true); touch(indev, 400, 240, false, 80);
+}
+static lv_obj_t *findText(lv_obj_t *obj, const char *text) {
+  if (lv_obj_check_type(obj, &lv_label_class) && !strcmp(lv_label_get_text(obj), text)) return obj;
+  for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i) {
+    if (lv_obj_t *found = findText(lv_obj_get_child(obj, i), text)) return found;
+  }
+  return nullptr;
+}
 
 static const int W = 800, H = 480;
 static uint16_t fb[W * H];
@@ -65,6 +93,10 @@ int main(int argc, char **argv) {
   lv_display_set_flush_cb(d, flush);
 
   uiBuild();
+  lv_indev_t *indev = lv_indev_create();
+  lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
+  lv_indev_set_read_cb(indev, touchRead);
+  lv_indev_set_display(indev, d);
 
   // 1) Startzustand: noch keine Daten, keine Verbindung
   linkState = LINK_NO_SIGNALK;
@@ -90,6 +122,29 @@ int main(int argc, char **argv) {
     + "]}]}";
   JsonDocument doc;
   if (deserializeJson(doc, delta)) { fprintf(stderr, "JSON-Fehler\n"); return 1; }
+  JsonArray values = doc["updates"][0]["values"].as<JsonArray>();
+  auto number = [&](const std::string &path, double value) {
+    JsonObject v = values.add<JsonObject>(); v["path"] = path; v["value"] = value;
+  };
+  auto text = [&](const std::string &path, const char *value) {
+    JsonObject v = values.add<JsonObject>(); v["path"] = path; v["value"] = value;
+  };
+  const char *ids[] = { "service", "starter", "bow" };
+  const char *names[] = { "Verbraucher", "Starter", "Bugstrahl" };
+  for (int i = 0; i < 3; ++i) {
+    std::string prefix = std::string("electrical.batteries.") + ids[i];
+    text(prefix + ".name", names[i]); number(prefix + ".voltage", i == 1 ? 14.15 : 12.65);
+    number(prefix + ".current", i == 1 ? -0.8 : 6.4);
+    number(prefix + ".capacity.stateOfCharge", i == 1 ? 0.99 : 0.78);
+    number(prefix + ".temperature", 296.15); number(prefix + ".capacity.timeRemaining", 46800);
+  }
+  for (int i = 0; i < 2; ++i) {
+    std::string prefix = i == 0 ? "propulsion.port" : "propulsion.starboard";
+    text(prefix + ".label", i == 0 ? "Motor BB" : "Motor StB"); text(prefix + ".state", "started");
+    number(prefix + ".revolutions", 2200.0 / 60); number(prefix + ".coolantTemperature", 355.15);
+    number(prefix + ".temperature", 357.15); number(prefix + ".oilPressure", 280000);
+    number(prefix + ".alternatorVoltage", 14.2); number(prefix + ".runTime", 1234.5 * 3600);
+  }
   int n = applyDelta(doc);
   printf("Delta: %d Werte uebernommen\n", n);
   linkState = LINK_OK;
@@ -99,11 +154,62 @@ int main(int argc, char **argv) {
   uiSetNight(true);
   render(); savePpm((std::string(out) + "/preview_nacht.ppm").c_str());
 
+  uiSetNight(false);
+  uiSetPage(UI_BATTERIES); render(); savePpm((std::string(out) + "/preview_batterien.ppm").c_str());
+  assert(findText(lv_screen_active(), "78 %"));
+  assert(findText(lv_screen_active(), "-0.8 A"));
+  assert(findText(lv_screen_active(), "23.0" "\xC2\xB0" "C"));
+  uiSetNight(true); render(); savePpm((std::string(out) + "/preview_batterien_nacht.ppm").c_str());
+  uiSetNight(false);
+  uiSetPage(UI_ENGINES); render(); savePpm((std::string(out) + "/preview_motoren.ppm").c_str());
+  assert(findText(lv_screen_active(), "2200")); assert(findText(lv_screen_active(), "2.8 bar"));
+  assert(findText(lv_screen_active(), "1234.5 h"));
+  uiSetNight(true); render(); savePpm((std::string(out) + "/preview_motoren_nacht.ppm").c_str());
+
+  // Exercise actual LVGL touch processing, including slow drags and tap/hold separation.
+  uiSetNight(false); uiSetPage(UI_NAVIGATION); render();
+  swipe(indev, true); assert(uiGetPage() == UI_BATTERIES && !uiIsNight() && backlightOn);
+  swipe(indev, true); assert(uiGetPage() == UI_ENGINES && !uiIsNight());
+  swipe(indev, true); assert(uiGetPage() == UI_NAVIGATION);
+  swipe(indev, false); assert(uiGetPage() == UI_ENGINES);
+  tap(indev); assert(uiIsNight());
+  swipe(indev, true, 80); assert(uiGetPage() == UI_NAVIGATION && uiIsNight() && backlightOn);
+  touch(indev, 400, 240, true);
+  for (int i = 0; i < 8; ++i) touch(indev, 400, 240, true, 100);
+  touch(indev, 400, 240, false);
+  assert(!backlightOn); tap(indev); assert(backlightOn && uiIsNight());
+  touch(indev, 400, 120, true); touch(indev, 400, 300, true); touch(indev, 400, 300, false);
+  assert(uiGetPage() == UI_NAVIGATION && uiIsNight());
+  touch(indev, 400, 240, true); touch(indev, 435, 240, true); touch(indev, 435, 240, false);
+  assert(uiGetPage() == UI_NAVIGATION && uiIsNight());
+  printf("Touch: Wischen, Umlauf, langsames Wischen, Tag/Nacht und Beleuchtung OK\n");
+
+  // Capacity limits, exact instance matching and invalidated values.
+  assert(!strcmp(data.batteries[0].id, "service") && !strcmp(data.engines[1].id, "starboard"));
+  JsonDocument value;
+  value.set(99.0); applyValue("electrical.batteries.extra.voltage", value.as<JsonVariantConst>());
+  assert(data.batteries[2].voltage.v == 12.65);
+  value.set(nullptr); applyValue("electrical.batteries.service.voltage", value.as<JsonVariantConst>());
+  assert(!data.batteries[0].voltage.has);
+  value.set(12.65); applyValue("electrical.batteries.service.voltage", value.as<JsonVariantConst>());
+  assert(data.batteries[0].voltage.has);
+  value.set(1.5); applyValue("electrical.batteries.service.capacity.stateOfCharge", value.as<JsonVariantConst>());
+  assert(!data.batteries[0].stateOfCharge.has);
+  value.set(0.78); applyValue("electrical.batteries.service.capacity.stateOfCharge", value.as<JsonVariantConst>());
+  printf("Parser: Batterie-/Motorinstanzen, Kapazitaetsgrenzen und Nullwerte OK\n");
+
   // 3) Tiefe/Wind seit 30 s nicht mehr aktualisiert -> ausgegraut
   uiSetNight(false);
+  uiSetPage(UI_NAVIGATION);
   fakeMs += 30000;
   data.tideHeightNow.ms = fakeMs;
   data.sog.ms = data.cog.ms = data.pressure.ms = data.wtemp.ms = data.lat.ms = fakeMs;
   render(); savePpm((std::string(out) + "/preview_veraltet.ppm").c_str());
+  uiSetPage(UI_BATTERIES); render();
+  assert(lv_obj_get_style_text_opa(findText(lv_screen_active(), "78 %"), LV_PART_MAIN) == LV_OPA_40);
+  uiSetPage(UI_ENGINES); render();
+  assert(lv_obj_get_style_text_opa(findText(lv_screen_active(), "2200"), LV_PART_MAIN) == LV_OPA_40);
+  lv_mem_monitor_t memory; lv_mem_monitor(&memory);
+  printf("LVGL-Speicher: %u Bytes maximal belegt, %u Bytes frei\n", (unsigned)memory.max_used, (unsigned)memory.free_size);
   return 0;
 }

@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * Adapted from the Waveshare/Espressif LVGL adapter example.
+ * Modified for Kielio: LVGL 9 direct buffers, synchronization and touch input.
+ */
 #pragma once
 
 #include <Arduino.h>

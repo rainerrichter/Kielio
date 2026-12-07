@@ -1,0 +1,31 @@
+Kielio
+Copyright 2026 Rainer Richter and contributors
+
+Original Kielio code and documentation are licensed under Apache-2.0.
+Third-party code retains its original copyright and license notices.
+
+Bundled components:
+- ESP32_Display_Panel 1.0.0, Espressif Systems: Apache-2.0.
+  https://github.com/esp-arduino-libs/ESP32_Display_Panel
+  License: lib/ESP32_Display_Panel/license.txt
+- ESP32_IO_Expander 1.0.1, Espressif Systems: Apache-2.0.
+  https://github.com/esp-arduino-libs/ESP32_IO_Expander
+  License: lib/ESP32_IO_Expander/license.txt
+- esp-lib-utils 0.1.2, Espressif Systems: Apache-2.0.
+  https://github.com/esp-arduino-libs/esp-lib-utils
+  License: lib/esp-lib-utils/license.txt
+- ESP-IDF RGB driver, Espressif Systems, commit 489d7a2b3a: Apache-2.0.
+  Source, checksums and license: lib/esp_lcd_rgb_override/
+- Waveshare/Espressif board configuration and adapted LVGL glue: Apache-2.0.
+  Local adaptations are identified in the corresponding file headers.
+- LVGL configuration template: MIT, copyright 2025 LVGL Kft.
+  License: LICENSES/LVGL-MIT.txt
+
+Dependencies downloaded by PlatformIO are not included in this repository:
+LVGL (MIT), ArduinoJson (MIT), arduinoWebSockets (LGPL-2.1), and the
+Arduino-ESP32 framework (LGPL-2.1-or-later with its separately licensed SDK
+components). Their upstream licenses and notices apply to those components.
+Review them when redistributing firmware binaries.
+
+Kielio is an independent project. Signal K, Waveshare and Espressif names
+identify compatible protocols, hardware and upstream components.

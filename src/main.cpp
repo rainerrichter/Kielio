@@ -1,5 +1,5 @@
 /*
- * BordDisplay – Signal K Anzeige (Tide, Tiefe, Fahrt, Wind, Luftdruck)
+ * Kielio – Signal K Anzeige (Tide, Tiefe, Fahrt, Wind, Luftdruck)
  * Hardware: Waveshare ESP32-S3-Touch-LCD-4.3B(-BOX), 800x480, GT911-Touch
  *
  * Datenweg:  Signal K Server (Raspberry Pi)  --WLAN/WebSocket-->  ESP32-S3
@@ -14,8 +14,10 @@
 #include <ArduinoJson.h>
 #include <esp_display_panel.hpp>
 #include <lvgl.h>
+#include "esp_panel_board_custom_conf.h"
 
 #include "esp_lv_adapter_arduino.h"
+#include "esp_rgb_panel_override.h"
 #include "config.h"
 #include "secrets.h"
 #include "data.h"
@@ -99,7 +101,16 @@ static void pollTide() {
 // --------------------------------------------------------------- setup ----
 void setup() {
   Serial.begin(115200);
-  Serial.println("BordDisplay Start");
+  Serial.println("Kielio Start");
+
+  // WLAN vor dem RGB-LCD starten: die PHY-Kalibrierung kann NVS schreiben.
+  // Bei abgeschaltetem Flash/PSRAM-Cache kann der RGB-Bounce-Buffer nicht lesen.
+  // Zugangsdaten bleiben im RAM, damit auch Reconnects kein NVS schreiben.
+  WiFi.persistent(false);
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
   board = new Board();
   if (!board || !board->init()) halt("Board init fehlgeschlagen");
@@ -108,8 +119,13 @@ void setup() {
   LCD *lcd = board->getLCD();
   if (!lcd) halt("LCD fehlt");
   if (lcd->getBus()->getBasicAttributes().type == ESP_PANEL_BUS_TYPE_RGB) {
-    lcd->configFrameBufferNumber(esp_lv_adapter_get_required_frame_buffer_count(tear_mode, rotation));
-    static_cast<BusRGB *>(lcd->getBus())->configRGB_BounceBufferSize(lcd->getFrameWidth() * 10);
+    if (!lcd->configFrameBufferNumber(esp_lv_adapter_get_required_frame_buffer_count(tear_mode, rotation)))
+      halt("RGB-Bildpuffer-Konfiguration fehlgeschlagen");
+    if (!static_cast<BusRGB *>(lcd->getBus())->configRGB_BounceBufferSize(ESP_PANEL_BOARD_LCD_RGB_BOUNCE_BUF_SIZE))
+      halt("RGB-Bounce-Puffer-Konfiguration fehlgeschlagen");
+    Serial.printf("RGB: Bounce-Puffer %u Zeilen, Pixeltakt %u Hz\n",
+                  ESP_PANEL_BOARD_LCD_RGB_BOUNCE_BUF_SIZE / lcd->getFrameWidth(),
+                  ESP_PANEL_BOARD_LCD_RGB_CLK_HZ);
   }
   if (!board->begin()) halt("Board begin fehlgeschlagen");
 
@@ -133,13 +149,10 @@ void setup() {
   ESP_ERROR_CHECK(esp_lv_adapter_lock(-1));
   uiBuild();
   esp_lv_adapter_unlock();
+  Serial.println("Oberflaeche bereit (800x480)");
+  Serial.printf("RGB: Wiederherstellung nur bei Bedarf, DMA-Startresets %u\n", bord_rgb_dma_reset_count());
 
   configTzTime(TZ_STRING, "pool.ntp.org");   // Zeitzone; NTP nur falls Internet
-
-  WiFi.mode(WIFI_STA);
-  WiFi.setSleep(false);
-  WiFi.setAutoReconnect(true);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
   ws.begin(SK_HOST, SK_PORT, "/signalk/v1/stream?subscribe=none");
   ws.onEvent(onWsEvent);
@@ -148,8 +161,39 @@ void setup() {
 }
 
 void loop() {
-  ws.loop();
-  linkState = (WiFi.status() != WL_CONNECTED) ? LINK_NO_WIFI : (wsConnected ? LINK_OK : LINK_NO_SIGNALK);
+  static int lastWifiStatus = -1;
+  static uint32_t lastWifiRetry = 0;
+  static uint32_t lastRgbCheck = 0;
+  static uint32_t lastRgbResets = 0;
+  if (millis() - lastRgbCheck >= 10000) {
+    lastRgbCheck = millis();
+    uint32_t resets = bord_rgb_dma_reset_count();
+    if (resets != lastRgbResets) {
+      Serial.printf("RGB DMA-Resets: %u (+%u)\n", resets, resets - lastRgbResets);
+      lastRgbResets = resets;
+    }
+  }
+  int wifiStatus = WiFi.status();
+  if (wifiStatus != lastWifiStatus) {
+    lastWifiStatus = wifiStatus;
+    if (wifiStatus == WL_CONNECTED) {
+      Serial.printf("WLAN verbunden: IP %s, Signal %d dBm, freier Heap %u Bytes\n",
+                    WiFi.localIP().toString().c_str(), WiFi.RSSI(), ESP.getFreeHeap());
+    } else {
+      Serial.printf("WLAN Status: %d\n", wifiStatus);
+    }
+  }
+  if (wifiStatus == WL_CONNECTED) {
+    lastWifiRetry = millis();
+    ws.loop();
+  } else if (millis() - lastWifiRetry >= 15000) {
+    // AutoReconnect retries only certain failure reasons; also recover from a
+    // failed initial association without waiting for a manual reset.
+    lastWifiRetry = millis();
+    Serial.println("WLAN: erneuter Verbindungsversuch");
+    WiFi.reconnect();
+  }
+  linkState = (wifiStatus != WL_CONNECTED) ? LINK_NO_WIFI : (wsConnected ? LINK_OK : LINK_NO_SIGNALK);
   if (linkState == LINK_OK && (tidePollDue || millis() - lastTidePoll > TIDE_POLL_SECONDS * 1000UL)) {
     tidePollDue = false;
     lastTidePoll = millis();

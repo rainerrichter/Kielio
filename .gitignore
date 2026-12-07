@@ -5,3 +5,10 @@
 .vscode/ipch
 src/secrets.h
 preview/build/
+
+# Local configuration and operating-system files
+platformio.local.ini
+.DS_Store
+.env
+.env.*
+!.env.example

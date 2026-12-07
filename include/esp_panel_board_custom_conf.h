@@ -13,6 +13,7 @@
  * Users can modify these configurations according to their hardware design.
  */
 
+// Modified for Kielio: 800x480 LCD, 12 MHz pixel clock and 20-line bounce buffers.
 #pragma once
 
 #define ESP_PANEL_USE_1024_600_LCD           (0)     // 0: 800x480, 1: 1024x600
@@ -101,7 +102,8 @@
     #define ESP_PANEL_BOARD_LCD_RGB_VBP               (23)
     #define ESP_PANEL_BOARD_LCD_RGB_VFP               (12)
 #else
-    #define ESP_PANEL_BOARD_LCD_RGB_CLK_HZ            (16 * 1000 * 1000)
+    // Lower PSRAM bandwidth demand during concurrent WLAN traffic.
+    #define ESP_PANEL_BOARD_LCD_RGB_CLK_HZ            (12 * 1000 * 1000)
     #define ESP_PANEL_BOARD_LCD_RGB_HPW               (4)
     #define ESP_PANEL_BOARD_LCD_RGB_HBP               (8)
     #define ESP_PANEL_BOARD_LCD_RGB_HFP               (8)
@@ -118,9 +120,9 @@
     #define ESP_PANEL_BOARD_LCD_RGB_PIXEL_BITS      (ESP_PANEL_LCD_COLOR_BITS_RGB565)   // | ESP_PANEL_LCD_COLOR_BITS_RGB565 | ESP_PANEL_LCD_COLOR_BITS_RGB888 |
                                                                                         // ┗---------------------------------┻---------------------------------┛
                                                             // To understand color format of RGB LCD, see: https://docs.espressif.com/projects/esp-iot-solution/en/latest/display/lcd/rgb_lcd.html#color-formats
-    #define ESP_PANEL_BOARD_LCD_RGB_BOUNCE_BUF_SIZE (ESP_PANEL_BOARD_WIDTH * 10)
-                                                            // Bounce buffer size in bytes. It is used to avoid screen drift
-                                                            // for ESP32-S3. Typically set to `ESP_PANEL_BOARD_WIDTH * 10`
+    #define ESP_PANEL_BOARD_LCD_RGB_BOUNCE_BUF_SIZE (ESP_PANEL_BOARD_WIDTH * 20)
+                                                            // Bounce buffer size in pixels. 20 lines give more headroom
+                                                            // for short WLAN/PSRAM load spikes (two 32 kB buffers at 800 px).
                                                             // The size should satisfy `size * N = LCD_width * LCD_height`,
                                                             // where N is an even number.
                                                             // For more details, see: https://github.com/esp-arduino-libs/ESP32_Display_Panel/blob/master/docs/FAQ.md#how-to-fix-screen-drift-issue-when-driving-rgb-lcd-with-esp32-s3

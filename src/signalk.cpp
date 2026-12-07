@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <ctype.h>
 #include <sys/time.h>
+#include <math.h>
 
 const char *const SK_SUB_PATHS[] = {
   "environment.tide.*",
@@ -16,8 +17,97 @@ const char *const SK_SUB_PATHS[] = {
   "environment.water.temperature",
   "navigation.position",
   "navigation.datetime",
+  "electrical.batteries.*.name",
+  "electrical.batteries.*.label",
+  "electrical.batteries.*.voltage",
+  "electrical.batteries.*.current",
+  "electrical.batteries.*.capacity.stateOfCharge",
+  "electrical.batteries.*.temperature",
+  "electrical.batteries.*.capacity.timeRemaining",
+  "propulsion.*.label",
+  "propulsion.*.name",
+  "propulsion.*.state",
+  "propulsion.*.revolutions",
+  "propulsion.*.temperature",
+  "propulsion.*.coolantTemperature",
+  "propulsion.*.oilPressure",
+  "propulsion.*.alternatorVoltage",
+  "propulsion.*.runTime",
 };
 const size_t SK_SUB_PATH_COUNT = sizeof(SK_SUB_PATHS) / sizeof(SK_SUB_PATHS[0]);
+
+// Match exactly one instance segment; never truncate IDs into another instance.
+template <typename T, size_t N>
+static T *findInstance(T (&instances)[N], const char *path, const char **field) {
+  const char *dot = strchr(path, '.');
+  if (!dot || dot == path || (size_t)(dot - path) >= sizeof(instances[0].id)) return nullptr;
+  size_t len = dot - path;
+  *field = dot + 1;
+  T *empty = nullptr;
+  for (auto &instance : instances) {
+    if (strlen(instance.id) == len && !strncmp(instance.id, path, len)) return &instance;
+    if (!instance.id[0] && !empty) empty = &instance;
+  }
+  if (empty) {
+    memcpy(empty->id, path, len);
+    empty->id[len] = '\0';
+  }
+  return empty;
+}
+
+static void setValue(Val &target, JsonVariantConst value) {
+  if (value.isNull()) { target.has = false; return; }
+  if (value.is<double>() && isfinite(value.as<double>())) target.set(value.as<double>());
+}
+
+static bool supportedField(const char *path, const char *const *fields, size_t count) {
+  const char *dot = strchr(path, '.');
+  if (!dot) return false;
+  for (size_t i = 0; i < count; ++i) if (!strcmp(dot + 1, fields[i])) return true;
+  return false;
+}
+
+static void applyBattery(const char *path, JsonVariantConst value) {
+  static const char *const fields[] = { "name", "label", "voltage", "current",
+    "capacity.stateOfCharge", "temperature", "capacity.timeRemaining" };
+  if (!supportedField(path, fields, sizeof(fields) / sizeof(fields[0]))) return;
+  const char *field = nullptr;
+  BatteryData *b = findInstance(data.batteries, path, &field);
+  if (!b) return;
+  if (!strcmp(field, "name") || !strcmp(field, "label")) {
+    if (value.is<const char *>()) strlcpy(b->name, value.as<const char *>(), sizeof b->name);
+  } else if (!strcmp(field, "voltage")) setValue(b->voltage, value);
+  else if (!strcmp(field, "current")) setValue(b->current, value);
+  else if (!strcmp(field, "capacity.stateOfCharge")) {
+    setValue(b->stateOfCharge, value);
+    if (b->stateOfCharge.has && (b->stateOfCharge.v < 0 || b->stateOfCharge.v > 1)) b->stateOfCharge.has = false;
+  }
+  else if (!strcmp(field, "temperature")) setValue(b->temperature, value);
+  else if (!strcmp(field, "capacity.timeRemaining")) setValue(b->timeRemaining, value);
+}
+
+static void applyEngine(const char *path, JsonVariantConst value) {
+  static const char *const fields[] = { "label", "name", "state", "revolutions", "temperature",
+    "coolantTemperature", "oilPressure", "alternatorVoltage", "runTime" };
+  if (!supportedField(path, fields, sizeof(fields) / sizeof(fields[0]))) return;
+  const char *field = nullptr;
+  EngineData *m = findInstance(data.engines, path, &field);
+  if (!m) return;
+  if (!strcmp(field, "name") || !strcmp(field, "label")) {
+    if (value.is<const char *>()) strlcpy(m->name, value.as<const char *>(), sizeof m->name);
+  } else if (!strcmp(field, "state")) {
+    if (value.isNull()) m->state[0] = '\0';
+    else if (value.is<const char *>()) {
+      strlcpy(m->state, value.as<const char *>(), sizeof m->state);
+      m->stateMs = millis();
+    }
+  } else if (!strcmp(field, "revolutions")) setValue(m->revolutions, value);
+  else if (!strcmp(field, "temperature")) setValue(m->temperature, value);
+  else if (!strcmp(field, "coolantTemperature")) setValue(m->coolantTemperature, value);
+  else if (!strcmp(field, "oilPressure")) setValue(m->oilPressure, value);
+  else if (!strcmp(field, "alternatorVoltage")) setValue(m->alternatorVoltage, value);
+  else if (!strcmp(field, "runTime")) setValue(m->runTime, value);
+}
 
 static long daysFromCivil(int y, unsigned m, unsigned d) {
   y -= m <= 2;
@@ -50,7 +140,10 @@ bool parseIso(const char *s, time_t *out) {
 }
 
 void applyValue(const char *path, JsonVariantConst val) {
-  if (!path || val.isNull()) return;
+  if (!path) return;
+  if (!strncmp(path, "electrical.batteries.", 21)) { applyBattery(path + 21, val); return; }
+  if (!strncmp(path, "propulsion.", 11)) { applyEngine(path + 11, val); return; }
+  if (val.isNull()) return;
 
   if (!strcmp(path, "navigation.datetime")) {          // GPS-Zeit -> Systemuhr
     time_t t;

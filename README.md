@@ -1,13 +1,21 @@
-# BordDisplay
+# Kielio
 
-Signal-K-Anzeige für den Navigationsplatz: Tide, Tiefe, Fahrt/Kurs, Wind, Luftdruck
-und Wassertemperatur auf einem **Waveshare ESP32-S3-Touch-LCD-4.3B(-BOX)** (800×480, Touch).
+**Signal K dashboard for ESP32 touch displays.**
+
+[GitHub](https://github.com/RRIEMEA/Kielio) · [Build-Prüfung](https://github.com/RRIEMEA/Kielio/actions/workflows/ci.yml) · [Apache-2.0](LICENSE)
+
+Signal-K-Anzeige mit drei Seiten: Navigation, Batterien und Motoren auf einem
+**Waveshare ESP32-S3-Touch-LCD-4.3B(-BOX)** (800×480, Touch).
 
 ![Tagmodus](docs/preview_tag.png)
 
 | Nachtmodus (Rotlicht) | Veraltete Werte ausgegraut | Start ohne Daten |
 |---|---|---|
 | ![Nacht](docs/preview_nacht.png) | ![veraltet](docs/preview_veraltet.png) | ![Start](docs/preview_start.png) |
+
+| Batterien | Motoren |
+|---|---|
+| ![Batterien](docs/preview_batterien.png) | ![Motoren](docs/preview_motoren.png) |
 
 Die Bilder sind echte Renderings des UI-Codes (`src/ui.cpp`) mit Beispieldaten,
 erzeugt auf dem PC mit `preview/build.sh`. Auf dem Gerät können Farben und Schärfe leicht abweichen.
@@ -25,7 +33,9 @@ Internet → signalk-tides ──┼─► Signal K Server (Raspberry Pi, Port 3
 ## 1. Raspberry Pi / Signal K vorbereiten
 
 1. Signal K Admin (`http://<pi>:3000`) → **Appstore** → **signalk-tides** installieren.
-   Quelle für Europa: **WorldTides** oder **StormGlass** (API-Schlüssel nötig; NOAA nur USA).
+   Die aktuelle [Version ab 2.0](https://github.com/openwatersio/signalk-tides) berechnet
+   Vorhersagen lokal mit Slackwater und benötigt keinen API-Schlüssel. Ältere Versionen
+   verwenden andere Datenquellen; am Bootsserver die installierte Version prüfen.
    Im **Data Browser** prüfen, dass `environment.tide.*` ankommt.
 2. Ist **Security** aktiv: *Security → Settings* → **„Allow Readonly Access“** einschalten.
 3. Dem Pi eine **feste IP** geben (OpenPlotter-Hotspot meist `10.10.10.1`).
@@ -43,10 +53,56 @@ Bibliotheken LVGL 9.5, ArduinoJson und WebSockets automatisch herunter (mehrere 
 
 ## Bedienung
 
+- **Nach links wischen:** Navigation → Batterien → Motoren → Navigation.
+- **Nach rechts wischen:** zurück, ebenfalls im Umlauf. Seitenwechsel ohne Animation.
 - **Kurz tippen:** Tag ↔ Nacht (Rotlicht)
 - **Lange drücken:** Beleuchtung aus; kurz tippen schaltet wieder ein
   (die Beleuchtung ist bei diesem Board nur ein/aus schaltbar, nicht dimmbar)
 - Werte, die länger als 15 s nicht kamen, werden ausgegraut (Tidenwerte ausgenommen).
+
+Die Batterieseite erkennt die ersten drei Batterieinstanzen aus Signal K automatisch.
+Sie zeigt Name (sonst Instanz-ID), Ladezustand, Spannung, Strom, Temperatur und
+Restlaufzeit. Das Vorzeichen des Stroms folgt Signal K: positiv = Entladen,
+negativ = Laden. Fehlende Werte erscheinen als `--`.
+
+Die Motorseite erkennt bis zu zwei Antriebsinstanzen. Angezeigt werden Name,
+Motorzustand, Drehzahl, Kühlmittel- und Motortemperatur, Öldruck, Ladespannung und
+Betriebsstunden. Bei nur einer Batterie oder einem Motor füllt die Karte die Breite.
+Es werden gezielt die passenden Felder unter `electrical.batteries.<ID>.*` und
+`propulsion.<ID>.*` abonniert. Einheiten werden von Signal K (Hz, K, Pa, s und
+Ladezustand als Verhältnis) in U/min, °C, bar, Stunden und Prozent umgerechnet.
+
+## Lokaler Demo-Test
+
+Ein separat installierter [Signal-K-Server](https://github.com/SignalK/signalk-server) kann
+simulierte Daten für alle Anzeigefelder liefern. Den Installationsordner übergeben:
+
+```bash
+node tools/signalk_demo.cjs /pfad/zum/signalk-server
+```
+
+Alternativ den Pfad über `KIELIO_SIGNALK_SERVER` setzen. Ohne Angabe wird unter
+`.pio/signalk-server/node_modules/signalk-server` gesucht.
+Der Server verwendet eine eigene Konfiguration unter `.pio/signalk-demo`, erlaubt
+lesenden Zugriff und liefert jede Sekunde neue Werte. Die Station heißt ausdrücklich
+`DEMO Cuxhaven`; sämtliche Mess- und Tidenwerte sind simuliert. Beenden mit `Ctrl+C`.
+
+Rechner und Display müssen im selben WLAN sein. `platformio.local.example.ini` nach
+`platformio.local.ini` kopieren und dort die IP-Adresse des Demo-Rechners eintragen.
+Die lokale Datei ist von Git ausgeschlossen; die Beispieladresse lautet
+`192.168.1.100:3000`. Demo-Firmware aufspielen:
+
+```bash
+pio run -e ws43b-demo -t upload
+```
+
+Danach sollte oben rechts `Signal K OK` stehen. Erwartete Werte sind beispielsweise
+rund 6,4 m Tiefe, 5,5 kn Fahrt, 245° Kurs, 14 kn scheinbarer Wind, 1013 hPa und
+8,6 °C Wasser. Tiefe, Fahrt, Kurs und Wind ändern sich langsam.
+Zusätzlich simuliert die Demo die Batterien Verbraucher, Starter und Bugstrahl
+sowie zwei laufende Motoren (BB/StB) mit etwa 2200 U/min.
+Der normale Build `pio run -e ws43b -t upload` verwendet weiterhin die Serveradresse
+aus `src/config.h` (standardmäßig `10.10.10.1`).
 
 ## Aufbau
 
@@ -60,9 +116,11 @@ Bibliotheken LVGL 9.5, ArduinoJson und WebSockets automatisch herunter (mehrere 
 | `include/lv_conf.h` | LVGL-Konfiguration (Schriftgrößen 20/32/48 aktiv) |
 | `include/esp_panel_board_custom_conf.h` | Pins/Treiber des 4.3B (von Waveshare) |
 | `src/esp_lv_adapter_arduino.*` | LVGL-Anbindung (von Waveshare) |
+| `src/esp_rgb_panel_override.*`, `lib/esp_lcd_rgb_override/` | SDK-genauer RGB-Treiber mit Wiederherstellung nur bei Bedarf und DMA-Resetzähler |
 | `lib/` | ESP32_Display_Panel, ESP32_IO_Expander, esp-lib-utils (von Waveshare) |
 | `preview/` | PC-Vorschau: rendert `docs/preview_*.png` |
 | `tools/lvgl_fix.py` | deaktiviert LVGLs ARM-Assemblerdatei für den ESP32-Build |
+| `tools/signalk_demo.cjs` | startet den vorhandenen lokalen Signal-K-Server mit simulierten Anzeigedaten |
 
 ## Vorschau neu erzeugen (Linux/macOS/WSL)
 
@@ -70,7 +128,10 @@ Bibliotheken LVGL 9.5, ArduinoJson und WebSockets automatisch herunter (mehrere 
 ./preview/build.sh
 ```
 
-Benötigt `g++`, `git` und Python mit Pillow (`pip install pillow`).
+Benötigt einen C/C++-Compiler, `ar` und Python 3; `git` nur, wenn die Bibliotheken
+noch nicht über PlatformIO vorhanden sind. Keine zusätzlichen Python-Pakete nötig.
+Die Vorschau prüft auch den Signal-K-Parser, Einheiten, veraltete Werte und die
+Wisch-/Tipp-/Langdruckbedienung mit simulierten LVGL-Touchereignissen.
 
 ## Stromversorgung
 
@@ -86,14 +147,32 @@ mit eigener kleiner Sicherung.
 | Tidenfeld leer | Plugin liefert nichts → im Signal K Data Browser prüfen |
 | Bild verschiebt sich bei WLAN-Last | bekanntes ESP32-S3-RGB-Thema, siehe FAQ von ESP32_Display_Panel („screen drift“) |
 | Kein Text im Serial Monitor | `-DARDUINO_USB_CDC_ON_BOOT=1` in `platformio.ini` prüfen |
+| Neustart mit `Cache disabled but cached memory region accessed` | WLAN muss vor dem RGB-LCD starten; `WiFi.persistent(false)` verhindert WLAN-Konfigurationsschreibzugriffe während des LCD-Betriebs |
 
 ## Hinweise
 
 - Tidenwerte des Plugins sind Modellvorhersagen, keine amtlichen BSH-Daten.
-- Der Code ist kompiliert, aber noch nicht auf echter Hardware getestet.
+- Getestet auf dem Waveshare ESP32-S3-Touch-LCD-4.3B(-BOX): Start, Touch, Wischseiten,
+  Tag/Nacht, Beleuchtung und lokale Signal-K-Demodaten. Der Test am echten Bootsserver
+  und ein längerer Dauerlauf stehen noch aus.
+- Ein Kaltstart nach vollständiger Stromtrennung zeigte einmal ein zunächst leeres,
+  beleuchtetes Farbbild; ein USB-Reset stellte die Anzeige wieder her. Der autonome
+  Kaltstart an einem USB-Netzteil ohne Rechner ist noch nicht bestätigt.
+- RGB: DIRECT-Rendering, zwei Bildpuffer, 12 MHz Pixeltakt und 20-Zeilen-Bounce-Puffer.
+  Ein SDK-genauer lokaler Treiber-Override verhindert vorsorgliche DMA-Neustarts bei
+  jedem VSYNC und behält die Wiederherstellung bei tatsächlichem Bedarf bei.
+  Nach der Korrektur aktuell ruhiges Bild bestätigt; noch keine Langzeitfreigabe.
+  Details: [RGB-Treiber](lib/esp_lcd_rgb_override/README.md).
+
+## Entwicklung und Beiträge
+
+Build- und Testanleitung: [CONTRIBUTING.md](CONTRIBUTING.md).
+Die GitHub-Prüfung baut beide Firmware-Varianten und führt Vorschau-/Parser-/Touchtests aus.
+Probleme bitte mit Boardversion, Firmwarestand, Serverversion und nachvollziehbaren
+Schritten melden. Zugangsdaten und ungefilterte Backups nicht anhängen.
 
 ## Lizenzen
 
-Eigener Code: Lizenz noch nicht festgelegt. Die Dateien von Waveshare/Espressif
-(`lib/*`, `src/esp_lv_adapter_arduino.*`, `include/esp_panel_board_custom_conf.h`)
-stehen unter Apache-2.0, siehe deren Lizenzdateien. `include/lv_conf.h` stammt aus LVGL (MIT).
+Eigener Code und Dokumentation: **Apache-2.0**, siehe [LICENSE](LICENSE).
+Enthaltene Drittkomponenten behalten ihre jeweiligen Lizenzen und Urheberhinweise;
+siehe [NOTICE](NOTICE), [LICENSES](LICENSES) und die Lizenzdateien unter `lib/`.

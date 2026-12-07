@@ -1,0 +1,39 @@
+# Contributing to Kielio
+
+Kielio is a Signal K display for Waveshare ESP32-S3-Touch-LCD-4.3B(-BOX).
+Issues, tested fixes and hardware reports are welcome.
+
+## Local setup
+
+1. Install PlatformIO Core 6.2.0 and a C/C++ compiler (for desktop tests).
+2. Copy `src/secrets.example.h` to `src/secrets.h` and enter Wi-Fi credentials.
+3. Set the onboard Signal K host in `src/config.h`. For a demo computer, copy
+   `platformio.local.example.ini` to ignored `platformio.local.ini` and set its IP.
+4. Build and verify:
+
+```sh
+pio run -e ws43b -e ws43b-demo
+python3 tools/check_rgb_driver.py
+./preview/build.sh
+```
+
+The preview runs parser, unit-conversion, stale-value and simulated LVGL touch
+checks, then generates images under `docs/`. It uses the PlatformIO dependencies
+when available and requires only Python's standard library for PNG generation.
+Hardware tests still require a physical board.
+
+## Changing the display driver
+
+Keep the SDK pinned unless you can validate its replacement on hardware.
+`src/esp_rgb_panel_override.c` uses unchanged upstream source from the exact SDK
+commit and changes only the forced VSYNC restart setting. Preserve the version
+guard, licenses and checksum/link-map checks. See `lib/esp_lcd_rgb_override/README.md`.
+
+## Pull requests
+
+Explain the problem, resulting behavior and validation. Include relevant preview
+images for UI changes and report the board revision for hardware changes.
+Keep work focused; preserve existing Signal K SI units and bounded instance arrays.
+Never commit credentials, flash dumps, generated firmware or local server state.
+
+Contributions are accepted under Apache-2.0. Preserve third-party license notices.

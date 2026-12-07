@@ -12,12 +12,31 @@ struct Val {
   bool fresh() const { return has && (millis() - ms) < STALE_SECONDS * 1000UL; }
 };
 
+constexpr size_t MAX_BATTERIES = 3;
+constexpr size_t MAX_ENGINES = 2;
+
+struct BatteryData {
+  char id[64] = "";
+  char name[48] = "";
+  Val voltage, current, stateOfCharge, temperature, timeRemaining;
+};
+
+struct EngineData {
+  char id[64] = "";
+  char name[48] = "";
+  char state[24] = "";
+  uint32_t stateMs = 0;
+  Val revolutions, temperature, coolantTemperature, oilPressure, alternatorVoltage, runTime;
+};
+
 // Alle angezeigten Daten. Lesen/Schreiben nur unter dem LVGL-Lock.
 struct BoatData {
   Val depth, sog, cog, aws, awa, pressure, wtemp, lat, lon;
   Val tideHeightHigh, tideHeightLow, tideHeightNow;
   time_t tideTimeHigh = 0, tideTimeLow = 0;
   char   station[48] = "";
+  BatteryData batteries[MAX_BATTERIES];
+  EngineData engines[MAX_ENGINES];
 };
 
 extern BoatData data;

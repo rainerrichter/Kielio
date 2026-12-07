@@ -1,5 +1,5 @@
 #pragma once
-// Diese Datei nach src/secrets.h kopieren und ausfuellen.
-// secrets.h steht in .gitignore und landet nicht im Repository.
-#define WIFI_SSID      "MeinBootWLAN"
-#define WIFI_PASSWORD  "geheim"
+// Copy to src/secrets.h and enter your onboard Wi-Fi credentials.
+// src/secrets.h is ignored by Git. Never commit real credentials here.
+#define WIFI_SSID      "YOUR_WIFI_SSID"
+#define WIFI_PASSWORD  "YOUR_WIFI_PASSWORD"

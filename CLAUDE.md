@@ -1,51 +1,39 @@
-# CLAUDE.md – Kontext für Claude Code
+# Kielio development context
 
-## Ziel
-Signal-K-Anzeige (Tide, Tiefe, SOG/COG, Wind, Luftdruck, Wassertemperatur) für den
-Navigationsplatz eines Boots. Signal K läuft auf einem Raspberry Pi; das Display holt
-die Daten per WLAN. Benutzer kommuniziert auf Deutsch.
+ESP32-S3 / Waveshare ESP32-S3-Touch-LCD-4.3B(-BOX), 800x480 RGB LCD and GT911 touch.
+Signal K data arrives over Wi-Fi using WebSocket subscriptions and REST for tides.
 
-## Hardware
-Waveshare **ESP32-S3-Touch-LCD-4.3B-BOX** (SKU 28141): ESP32-S3, 16 MB Flash, 8 MB OPI-PSRAM,
-800×480 RGB-LCD (ST7262), Touch GT911 (I2C SDA 8 / SCL 9), IO-Expander CH422G (0x20) schaltet
-Hintergrundbeleuchtung (nur ein/aus, kein Dimmen). Versorgung USB-C 5 V oder DC 7–36 V.
-Hat zusätzlich CAN und RS485 (ungenutzt).
-Quelle der Board-Dateien: github.com/waveshareteam/ESP32-S3-Touch-LCD-4.3B, Beispiel
-`examples/Arduino/examples/10_lvgl_v9_demo`.
+## Build and verification
 
-## Stand
-- Kompiliert erfolgreich (PlatformIO, pioarduino 53.03.13 = arduino-esp32 3.1.3, LVGL 9.5.0,
-  ArduinoJson 7.4.2, WebSockets 2.7.3).
-- **Noch nie auf echter Hardware gelaufen** und nie gegen einen echten Signal K Server getestet.
-- UI per PC-Rendering geprüft (`preview/build.sh` → `docs/preview_*.png`), inkl. Parser mit Beispiel-Delta.
+- Copy src/secrets.example.h to ignored src/secrets.h; use placeholders in CI.
+- pio run -e ws43b -e ws43b-demo
+- python3 tools/check_rgb_driver.py
+- ./preview/build.sh (renders previews and runs parser/touch tests)
+- Keep credentials, private paths, flash backups and runtime state out of Git.
 
-## Architektur
-- `src/main.cpp` – Board-Init (wie Waveshare-Beispiel), WLAN, WebSocket
-  `/signalk/v1/stream?subscribe=none` + Subscribe-Nachricht, REST-Abfrage
-  `/signalk/v1/api/vessels/self/environment/tide` beim Verbinden und alle 300 s.
-- `src/signalk.cpp` – Pfad → `BoatData`, ISO-8601-Parser, GPS-Zeit (`navigation.datetime`) stellt Systemuhr.
-- `src/ui.cpp` – LVGL-9-Oberfläche, 500-ms-Refresh-Timer, Tag/Nacht (kurz tippen),
-  Beleuchtung aus (lange drücken), veraltete Werte (>15 s) ausgegraut.
-- Threading: LVGL läuft in eigenem Task (Adapter von Waveshare). Zugriff auf `data` und
-  LVGL-Objekte nur unter `esp_lv_adapter_lock()`; der UI-Timer läuft bereits unter dem Lock.
-- `src/secrets.h` (WLAN) ist in .gitignore; Vorlage `src/secrets.example.h`.
+## Architecture
 
-## Bewusste Entscheidungen / Fallstricke
-- `-Iinclude` in build_flags ist nötig, sonst finden LVGL und ESP32_Display_Panel
-  `lv_conf.h` bzw. die Board-Konfiguration nicht.
-- `lib_ldf_mode = deep` (nicht `deep+`): mit `deep+` wird `WiFi.h` in WebSockets nicht gefunden.
-- `tools/lvgl_fix.py` benennt `lv_blend_helium.S` um (Waveshare-Empfehlung für ESP32).
-- Die Standardkopie von `esp_panel_board_custom_conf.h` wurde aus `lib/ESP32_Display_Panel/`
-  entfernt, damit eindeutig `include/` verwendet wird.
-- `-DARDUINO_USB_CDC_ON_BOOT=1`: Annahme aus Waveshares IDF-Beispielen
-  (`CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y`) – auf Hardware noch nicht bestätigt.
-- Schriften: Montserrat 14/20/32/48 enthalten nur ASCII + ° → **keine Umlaute** in UI-Texten.
-- Tide-Plugin `signalk-tides`: welche Pfade es liefert, variiert je nach Version
-  (sicher: heightHigh, timeHigh, heightLow; evtl. timeLow, heightNow, stationName).
+- src/main.cpp: board setup, Wi-Fi reconnect, Signal K subscriptions and tide REST.
+- src/signalk.cpp and src/data.h: SI values, dynamic battery/engine IDs and bounded arrays.
+- src/ui.cpp: navigation, up to 3 batteries, up to 2 engines, swipe/tap/hold input.
+- UI/data access requires esp_lv_adapter_lock(); the LVGL timer already holds it.
+- Fonts lack German umlauts; use ASCII UI labels plus degree/symbol glyphs.
+- Only refresh the active page. Swipe switches pages without animation.
 
-## Offene Punkte
-1. Erster Test auf Hardware: Display/Touch/Beleuchtung, Serial-Ausgabe über USB-C.
-2. Test mit echtem Signal K (Security: „Allow Readonly Access“ nötig, sonst HTTP 401).
-3. Mögliches Bildverschieben bei WLAN-Last (bekanntes ESP32-S3-RGB-Thema, Bounce Buffer ist gesetzt).
-4. Ideen: Tidenkurve über die Tides-Resource des Plugins, NMEA 2000 direkt über CAN,
-   Layout über eine Konfigurationstabelle statt LVGL-Code anpassbar machen.
+## Hardware constraints
+
+- 16 MB flash, 8 MB Octal PSRAM; pinned Arduino 3.1.3 / ESP-IDF 5.3.2.
+- Start Wi-Fi before LCD; WiFi.persistent(false) avoids later configuration writes.
+- RGB565 uses 2 bytes/pixel; LVGL 9 lv_color_t itself is 3 bytes.
+- DIRECT mode, two framebuffers, 12 MHz pixel clock, 20-line bounce buffers.
+- src/esp_rgb_panel_override.c compiles the exact SDK RGB source with forced
+  per-VSYNC restart disabled. Recovery on missed refills remains enabled.
+- Do not change SDK version without validating the pinned RGB source and link map.
+- Hardware startup, touch, themes and demo data have been tested. Rare row shifts
+  motivated the driver override; long-duration onboard testing remains open.
+- A power cycle once left a blank, lit/color screen; a controlled USB reset restored
+  normal UI and Signal K. Standalone cold boot on power-only USB is not yet verified.
+
+## Licensing
+
+Apache-2.0 for original code; preserve third-party headers, NOTICE and LICENSES.

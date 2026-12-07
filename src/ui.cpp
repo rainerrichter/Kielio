@@ -2,9 +2,11 @@
 #include "data.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
+#define F_XS (&lv_font_montserrat_14)
 #define F_S (&lv_font_montserrat_20)
 #define F_M (&lv_font_montserrat_32)
 #define F_L (&lv_font_montserrat_48)
@@ -13,100 +15,79 @@
 struct Theme { uint32_t bg, fg, dim, acc, border; };
 static const Theme DAY   = { 0x000000, 0xE8E8E8, 0x8A8A8A, 0x4FC3F7, 0x303030 };
 static const Theme NIGHT = { 0x000000, 0xC62828, 0x6A1515, 0xE53935, 0x2A0000 };
-
 static bool nightMode = false;
 static bool backlightOff = false;
-
-static lv_obj_t *tiles[8];   static int nTiles = 0;
-static lv_obj_t *fgL[24];    static int nFg = 0;     // Hauptwerte
-static lv_obj_t *dimL[24];   static int nDim = 0;    // Beschriftungen
-
-static lv_obj_t *lClock, *lPos, *lStatus;
+static UiPage currentPage = UI_NAVIGATION;
+static lv_obj_t *pages[UI_PAGE_COUNT];
+static lv_obj_t *tiles[16]; static size_t nTiles = 0;
+static lv_obj_t *fgL[128]; static size_t nFg = 0;
+static lv_obj_t *dimL[128]; static size_t nDim = 0;
+static lv_obj_t *lClock, *lPos, *lStatus, *lPage, *lHint;
 static lv_obj_t *lStation, *lHwTime, *lHwHeight, *lNwTime, *lNwHeight, *lTrend, *lNowHeight;
 static lv_obj_t *lDepth, *lSog, *lCog, *lAws, *lAwa, *lPress, *lWtemp;
+struct BatteryWidgets { lv_obj_t *tile, *name, *soc, *bar, *voltage, *current, *temperature, *remaining; };
+struct EngineWidgets { lv_obj_t *tile, *name, *state, *rpm, *coolant, *temperature, *oil, *voltage, *hours; };
+static BatteryWidgets batteries[MAX_BATTERIES];
+static EngineWidgets engines[MAX_ENGINES];
 
-// ------------------------------------------------------------- Helfer ----
 static bool clockValid() { return time(nullptr) > 1700000000; }
-
 static void fmtLocal(time_t t, char *buf, size_t n) {
   if (t == 0) { snprintf(buf, n, "--:--"); return; }
-  struct tm lt;
-  localtime_r(&t, &lt);
-  strftime(buf, n, "%H:%M", &lt);
+  struct tm lt; localtime_r(&t, &lt); strftime(buf, n, "%H:%M", &lt);
 }
-
 static int deg(double rad) {
-  int d = (int)lround(rad * 180.0 / M_PI);
-  return ((d % 360) + 360) % 360;
+  int d = (int)lround(rad * 180.0 / M_PI); return ((d % 360) + 360) % 360;
 }
-
-static void setText(lv_obj_t *l, const char *s) {       // nur bei Aenderung neu zeichnen
-  if (strcmp(lv_label_get_text(l), s) != 0) lv_label_set_text(l, s);
+static void setText(lv_obj_t *l, const char *s) {
+  if (strcmp(lv_label_get_text(l), s)) lv_label_set_text(l, s);
 }
-
 static void setStale(lv_obj_t *l, bool fresh) {
   lv_opa_t o = fresh ? LV_OPA_COVER : LV_OPA_40;
   if (lv_obj_get_style_text_opa(l, LV_PART_MAIN) != o) lv_obj_set_style_text_opa(l, o, 0);
 }
-
-static lv_obj_t *mkLabel(lv_obj_t *parent, const lv_font_t *f, bool dim, const char *txt) {
+static lv_obj_t *mkLabel(lv_obj_t *parent, const lv_font_t *font, bool dim, const char *text) {
   lv_obj_t *l = lv_label_create(parent);
-  lv_obj_set_style_text_font(l, f, 0);
-  lv_label_set_text(l, txt);
-  if (dim) dimL[nDim++] = l; else fgL[nFg++] = l;
+  lv_obj_remove_flag(l, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_style_text_font(l, font, 0); lv_label_set_text(l, text);
+  if (dim) { LV_ASSERT(nDim < 128); dimL[nDim++] = l; }
+  else { LV_ASSERT(nFg < 128); fgL[nFg++] = l; }
   return l;
 }
-
-static lv_obj_t *mkTile(int x, int y, int w, int h, const char *title) {
-  lv_obj_t *t = lv_obj_create(lv_screen_active());
-  lv_obj_set_pos(t, x, y);
-  lv_obj_set_size(t, w, h);
-  lv_obj_set_style_radius(t, 8, 0);
-  lv_obj_set_style_border_width(t, 1, 0);
+static lv_obj_t *mkTile(lv_obj_t *parent, int x, int y, int w, int h, const char *title) {
+  lv_obj_t *t = lv_obj_create(parent);
+  lv_obj_set_pos(t, x, y); lv_obj_set_size(t, w, h);
+  lv_obj_set_style_radius(t, 8, 0); lv_obj_set_style_border_width(t, 1, 0);
   lv_obj_set_style_pad_all(t, 12, 0);
   lv_obj_remove_flag(t, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_remove_flag(t, LV_OBJ_FLAG_CLICKABLE);    // Klicks gehen an den Bildschirm
-  tiles[nTiles++] = t;
-  lv_obj_t *l = mkLabel(t, F_S, true, title);
-  lv_obj_align(l, LV_ALIGN_TOP_LEFT, 0, 0);
+  lv_obj_remove_flag(t, LV_OBJ_FLAG_CLICKABLE);
+  LV_ASSERT(nTiles < 16); tiles[nTiles++] = t;
+  if (title[0]) { lv_obj_t *l = mkLabel(t, F_S, true, title); lv_obj_align(l, LV_ALIGN_TOP_LEFT, 0, 0); }
   return t;
 }
-
 static void applyTheme() {
   const Theme &th = nightMode ? NIGHT : DAY;
-  lv_obj_t *scr = lv_screen_active();
-  lv_obj_set_style_bg_color(scr, lv_color_hex(th.bg), 0);
-  lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
-  for (int i = 0; i < nTiles; i++) {
+  lv_obj_set_style_bg_color(lv_screen_active(), lv_color_hex(th.bg), 0);
+  lv_obj_set_style_bg_opa(lv_screen_active(), LV_OPA_COVER, 0);
+  for (size_t i = 0; i < nTiles; ++i) {
     lv_obj_set_style_bg_color(tiles[i], lv_color_hex(th.bg), 0);
     lv_obj_set_style_border_color(tiles[i], lv_color_hex(th.border), 0);
   }
-  for (int i = 0; i < nFg; i++)  lv_obj_set_style_text_color(fgL[i], lv_color_hex(th.fg), 0);
-  for (int i = 0; i < nDim; i++) lv_obj_set_style_text_color(dimL[i], lv_color_hex(th.dim), 0);
+  for (size_t i = 0; i < nFg; ++i) lv_obj_set_style_text_color(fgL[i], lv_color_hex(th.fg), 0);
+  for (size_t i = 0; i < nDim; ++i) lv_obj_set_style_text_color(dimL[i], lv_color_hex(th.dim), 0);
   lv_obj_set_style_text_color(lTrend, lv_color_hex(th.acc), 0);
+  for (auto &b : batteries) {
+    lv_obj_set_style_bg_color(b.bar, lv_color_hex(th.border), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(b.bar, lv_color_hex(th.acc), LV_PART_INDICATOR);
+  }
 }
-
-// ---------------------------------------------------------- Anzeige ------
-void uiRefresh() {
-  char b[64];
-  time_t now = time(nullptr);
-
-  // Kopfzeile
-  if (clockValid()) fmtLocal(now, b, sizeof b); else snprintf(b, sizeof b, "--:--");
-  setText(lClock, b);
-  if (data.lat.has && data.lon.has) {
-    snprintf(b, sizeof b, "%.3f" DEG "%c  %.3f" DEG "%c",
-             fabs(data.lat.v), data.lat.v >= 0 ? 'N' : 'S',
-             fabs(data.lon.v), data.lon.v >= 0 ? 'E' : 'W');
-    setText(lPos, b);
-  }
-  setStale(lPos, data.lat.fresh());
-  switch (linkState) {
-    case LINK_NO_WIFI:    setText(lStatus, LV_SYMBOL_WIFI " kein WLAN");  break;
-    case LINK_NO_SIGNALK: setText(lStatus, LV_SYMBOL_WIFI " Signal K ?"); break;
-    default:              setText(lStatus, LV_SYMBOL_WIFI " Signal K OK"); break;
-  }
-
+static void showValue(lv_obj_t *l, const Val &v, const char *fmt, double scale = 1, double offset = 0) {
+  char text[48];
+  if (v.has) snprintf(text, sizeof text, fmt, v.v * scale + offset);
+  else snprintf(text, sizeof text, "--");
+  setText(l, text); setStale(l, v.fresh());
+}
+static void refreshNavigation() {
+  char b[64]; time_t now = time(nullptr);
   // Tide
   setText(lStation, data.station);
   fmtLocal(data.tideTimeHigh, b, sizeof b); setText(lHwTime, b);
@@ -145,34 +126,176 @@ void uiRefresh() {
   setStale(lPress, data.pressure.fresh()); setStale(lWtemp, data.wtemp.fresh());
 }
 
+static void refreshBatteries() {
+  size_t count = 0;
+  for (const auto &b : data.batteries) if (b.id[0]) ++count;
+  size_t columns = count ? count : 1;
+  int width = (784 - (columns - 1) * 8) / columns;
+  for (size_t i = 0; i < MAX_BATTERIES; ++i) {
+    auto &w = batteries[i]; const auto &b = data.batteries[i];
+    if (i >= columns) { lv_obj_add_flag(w.tile, LV_OBJ_FLAG_HIDDEN); continue; }
+    lv_obj_remove_flag(w.tile, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_pos(w.tile, 8 + i * (width + 8), 0); lv_obj_set_width(w.tile, width);
+    char text[64];
+    snprintf(text, sizeof text, "%s", b.name[0] ? b.name : (b.id[0] ? b.id : "Keine Batteriedaten"));
+    setText(w.name, text);
+    showValue(w.soc, b.stateOfCharge, "%.0f %%", 100);
+    int soc = b.stateOfCharge.has ? (int)lround(b.stateOfCharge.v * 100) : 0;
+    if (soc < 0) soc = 0;
+    if (soc > 100) soc = 100;
+    lv_bar_set_value(w.bar, soc, LV_ANIM_OFF);
+    lv_obj_set_style_opa(w.bar, b.stateOfCharge.fresh() ? LV_OPA_COVER : LV_OPA_40, 0);
+    showValue(w.voltage, b.voltage, "%.2f V");
+    showValue(w.current, b.current, "%+.1f A");
+    showValue(w.temperature, b.temperature, "%.1f" DEG "C", 1, -273.15);
+    if (b.timeRemaining.has && b.timeRemaining.v >= 0) {
+      long minutes = (long)(b.timeRemaining.v / 60);
+      snprintf(text, sizeof text, "Rest: %ldh%02ld", minutes / 60, minutes % 60);
+    } else snprintf(text, sizeof text, "Rest: --");
+    setText(w.remaining, text); setStale(w.remaining, b.timeRemaining.fresh());
+  }
+}
+static void refreshEngines() {
+  size_t count = 0;
+  for (const auto &m : data.engines) if (m.id[0]) ++count;
+  size_t columns = count ? count : 1;
+  int width = (784 - (columns - 1) * 8) / columns;
+  for (size_t i = 0; i < MAX_ENGINES; ++i) {
+    auto &w = engines[i]; const auto &m = data.engines[i];
+    if (i >= columns) { lv_obj_add_flag(w.tile, LV_OBJ_FLAG_HIDDEN); continue; }
+    lv_obj_remove_flag(w.tile, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_pos(w.tile, 8 + i * (width + 8), 0); lv_obj_set_width(w.tile, width);
+    setText(w.name, m.name[0] ? m.name : (m.id[0] ? m.id : "Keine Motordaten"));
+    const char *state = "Status: --";
+    if (!strcmp(m.state, "started")) state = "Laeuft";
+    else if (!strcmp(m.state, "stopped")) state = "Gestoppt";
+    else if (!strcmp(m.state, "unusable")) state = "Nicht verfuegbar";
+    setText(w.state, state);
+    setStale(w.state, m.state[0] && millis() - m.stateMs < STALE_SECONDS * 1000UL);
+    showValue(w.rpm, m.revolutions, "%.0f", 60);
+    showValue(w.coolant, m.coolantTemperature, "%.1f" DEG "C", 1, -273.15);
+    showValue(w.temperature, m.temperature, "%.1f" DEG "C", 1, -273.15);
+    showValue(w.oil, m.oilPressure, "%.1f bar", 0.00001);
+    showValue(w.voltage, m.alternatorVoltage, "%.2f V");
+    showValue(w.hours, m.runTime, "%.1f h", 1.0 / 3600);
+  }
+}
+void uiRefresh() {
+  char text[96];
+  if (clockValid()) fmtLocal(time(nullptr), text, sizeof text); else snprintf(text, sizeof text, "--:--");
+  setText(lClock, text);
+  if (currentPage == UI_NAVIGATION) {
+    if (data.lat.has && data.lon.has) snprintf(text, sizeof text, "%.3f" DEG "%c  %.3f" DEG "%c",
+      fabs(data.lat.v), data.lat.v >= 0 ? 'N' : 'S', fabs(data.lon.v), data.lon.v >= 0 ? 'E' : 'W');
+    else snprintf(text, sizeof text, "Position --");
+    setText(lPos, text); setStale(lPos, data.lat.fresh() && data.lon.fresh());
+    refreshNavigation();
+  } else {
+    setText(lPos, currentPage == UI_BATTERIES ? "Batterien" : "Motoren"); setStale(lPos, true);
+    if (currentPage == UI_BATTERIES) refreshBatteries(); else refreshEngines();
+  }
+  switch (linkState) {
+    case LINK_NO_WIFI: setText(lStatus, LV_SYMBOL_WIFI " kein WLAN"); break;
+    case LINK_NO_SIGNALK: setText(lStatus, LV_SYMBOL_WIFI " Signal K ?"); break;
+    default: setText(lStatus, LV_SYMBOL_WIFI " Signal K OK"); break;
+  }
+}
 static void refreshTimer(lv_timer_t *) { uiRefresh(); }
-
 void uiSetNight(bool night) { nightMode = night; applyTheme(); }
 bool uiIsNight() { return nightMode; }
-
-static void onScreenEvent(lv_event_t *e) {
-  lv_event_code_t code = lv_event_get_code(e);
-  if (code == LV_EVENT_SHORT_CLICKED) {
+UiPage uiGetPage() { return currentPage; }
+void uiSetPage(UiPage page) {
+  if (page < UI_NAVIGATION || page >= UI_PAGE_COUNT) return;
+  currentPage = page;
+  for (int i = 0; i < UI_PAGE_COUNT; ++i) {
+    if (i == page) lv_obj_remove_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
+  }
+  static const char *const titles[] = { "NAVIGATION", "BATTERIEN", "MOTOREN" };
+  char text[64]; snprintf(text, sizeof text, LV_SYMBOL_LEFT "   %s  %d/3   " LV_SYMBOL_RIGHT, titles[page], page + 1);
+  setText(lPage, text);
+  setText(lHint, page == UI_BATTERIES ? "+ Entladen / - Laden" : "");
+  uiRefresh();
+}
+// Evaluate the entire drag on release so slow swipes work too. A drag must not
+// also trigger the short-tap night mode or the stationary long-press action.
+static lv_point_t touchStart;
+static bool touchMoved = false;
+static void onScreenEvent(lv_event_t *event) {
+  lv_event_code_t code = lv_event_get_code(event);
+  lv_indev_t *indev = lv_indev_active();
+  lv_point_t point = touchStart;
+  if (indev) lv_indev_get_point(indev, &point);
+  int dx = point.x - touchStart.x, dy = point.y - touchStart.y;
+  if (code == LV_EVENT_PRESSED) { touchStart = point; touchMoved = false; }
+  else if (code == LV_EVENT_PRESSING || code == LV_EVENT_RELEASED) {
+    if (abs(dx) > 20 || abs(dy) > 20) touchMoved = true;
+    if (code == LV_EVENT_RELEASED && abs(dx) >= 60 && abs(dx) > abs(dy) * 2) {
+      if (backlightOff) { uiSetBacklight(true); backlightOff = false; }
+      else uiSetPage((UiPage)((currentPage + (dx < 0 ? 1 : UI_PAGE_COUNT - 1)) % UI_PAGE_COUNT));
+    }
+  } else if (code == LV_EVENT_SHORT_CLICKED && !touchMoved) {
     if (backlightOff) { uiSetBacklight(true); backlightOff = false; }
     else uiSetNight(!nightMode);
-  } else if (code == LV_EVENT_LONG_PRESSED) {
+  } else if (code == LV_EVENT_LONG_PRESSED && !touchMoved) {
     uiSetBacklight(false); backlightOff = true;
   }
 }
-
-// ------------------------------------------------------------- Layout ----
-// 800 x 480:  Kopfzeile 40 px | Tide 520x212 + Tiefe 256x212 | 3 Kacheln 256x204
+static lv_obj_t *positionedLabel(lv_obj_t *parent, const lv_font_t *font, bool dim, const char *text, int x, int y) {
+  lv_obj_t *l = mkLabel(parent, font, dim, text); lv_obj_set_pos(l, x, y); return l;
+}
+static lv_obj_t *engineRow(lv_obj_t *tile, const char *name, int y) {
+  positionedLabel(tile, F_S, true, name, 0, y + 6);
+  lv_obj_t *value = mkLabel(tile, F_M, false, "--");
+  lv_obj_align(value, LV_ALIGN_TOP_RIGHT, 0, y); return value;
+}
+static void buildBatteries() {
+  for (auto &w : batteries) {
+    w.tile = mkTile(pages[UI_BATTERIES], 8, 0, 256, 400, "");
+    w.name = positionedLabel(w.tile, F_S, false, "Batterie", 0, 0);
+    lv_obj_set_width(w.name, lv_pct(100)); lv_label_set_long_mode(w.name, LV_LABEL_LONG_DOT);
+    w.soc = positionedLabel(w.tile, F_L, false, "-- %", 0, 32);
+    w.bar = lv_bar_create(w.tile); lv_obj_set_pos(w.bar, 0, 96); lv_obj_set_size(w.bar, lv_pct(100), 8);
+    lv_obj_remove_flag(w.bar, LV_OBJ_FLAG_CLICKABLE);
+    positionedLabel(w.tile, F_S, true, "Spannung", 0, 120);
+    w.voltage = positionedLabel(w.tile, F_M, false, "--", 0, 142);
+    positionedLabel(w.tile, F_S, true, "Strom", 0, 198);
+    w.current = positionedLabel(w.tile, F_M, false, "--", 0, 220);
+    positionedLabel(w.tile, F_S, true, "Temperatur", 0, 276);
+    w.temperature = positionedLabel(w.tile, F_M, false, "--", 0, 298);
+    w.remaining = positionedLabel(w.tile, F_XS, true, "Rest: --", 0, 350);
+  }
+}
+static void buildEngines() {
+  for (auto &w : engines) {
+    w.tile = mkTile(pages[UI_ENGINES], 8, 0, 388, 400, "");
+    w.name = positionedLabel(w.tile, F_S, false, "Motor", 0, 0);
+    lv_obj_set_width(w.name, lv_pct(100)); lv_label_set_long_mode(w.name, LV_LABEL_LONG_DOT);
+    w.state = positionedLabel(w.tile, F_S, true, "Status: --", 0, 28);
+    w.rpm = positionedLabel(w.tile, F_L, false, "--", 0, 62);
+    lv_obj_t *unit = mkLabel(w.tile, F_S, true, "U/min"); lv_obj_align(unit, LV_ALIGN_TOP_RIGHT, 0, 82);
+    w.coolant = engineRow(w.tile, "Kuehlmittel", 132);
+    w.oil = engineRow(w.tile, "Oeldruck", 178);
+    w.voltage = engineRow(w.tile, "Ladespannung", 224);
+    w.temperature = engineRow(w.tile, "Motortemp.", 270);
+    w.hours = engineRow(w.tile, "Betriebsstd.", 316);
+  }
+}
 void uiBuild() {
   lv_obj_t *scr = lv_screen_active();
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_add_event_cb(scr, onScreenEvent, LV_EVENT_SHORT_CLICKED, nullptr);
-  lv_obj_add_event_cb(scr, onScreenEvent, LV_EVENT_LONG_PRESSED, nullptr);
-
-  lClock  = mkLabel(scr, F_M, false, "--:--");         lv_obj_align(lClock, LV_ALIGN_TOP_LEFT, 12, 4);
-  lPos    = mkLabel(scr, F_S, true,  "Position --");   lv_obj_align(lPos, LV_ALIGN_TOP_MID, 0, 12);
-  lStatus = mkLabel(scr, F_S, true,  "Start...");      lv_obj_align(lStatus, LV_ALIGN_TOP_RIGHT, -12, 12);
-
-  lv_obj_t *t = mkTile(8, 48, 520, 212, "TIDE");
+  lv_obj_remove_flag(scr, LV_OBJ_FLAG_GESTURE_BUBBLE);
+  lv_obj_add_event_cb(scr, onScreenEvent, LV_EVENT_ALL, nullptr);
+  lClock = mkLabel(scr, F_M, false, "--:--"); lv_obj_align(lClock, LV_ALIGN_TOP_LEFT, 12, 4);
+  lPos = mkLabel(scr, F_S, true, "Position --"); lv_obj_align(lPos, LV_ALIGN_TOP_MID, 0, 12);
+  lStatus = mkLabel(scr, F_S, true, "Start..."); lv_obj_align(lStatus, LV_ALIGN_TOP_RIGHT, -12, 12);
+  for (auto &page : pages) {
+    page = lv_obj_create(scr); lv_obj_remove_style_all(page);
+    lv_obj_set_pos(page, 0, 48); lv_obj_set_size(page, 800, 400);
+    lv_obj_remove_flag(page, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(page, LV_OBJ_FLAG_CLICKABLE);
+  }
+  lv_obj_t *t = mkTile(pages[UI_NAVIGATION], 8, 0, 520, 212, "TIDE");
   lStation = mkLabel(t, F_S, true, "");                lv_obj_align(lStation, LV_ALIGN_TOP_LEFT, 70, 0);
   lv_obj_t *l;
   l = mkLabel(t, F_M, true, "HW");                     lv_obj_align(l, LV_ALIGN_TOP_LEFT, 0, 34);
@@ -184,21 +307,24 @@ void uiBuild() {
   lTrend     = mkLabel(t, F_S, false, "");             lv_obj_align(lTrend, LV_ALIGN_BOTTOM_LEFT, 0, -6);
   lNowHeight = mkLabel(t, F_M, false, "");             lv_obj_align(lNowHeight, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
 
-  t = mkTile(536, 48, 256, 212, "TIEFE  m");
+  t = mkTile(pages[UI_NAVIGATION], 536, 0, 256, 212, "TIEFE  m");
   lDepth = mkLabel(t, F_L, false, "--");               lv_obj_align(lDepth, LV_ALIGN_CENTER, 0, 10);
 
-  t = mkTile(8, 268, 256, 204, "FAHRT kn / KURS");
+  t = mkTile(pages[UI_NAVIGATION], 8, 220, 256, 180, "FAHRT kn / KURS");
   lSog = mkLabel(t, F_L, false, "--");                 lv_obj_align(lSog, LV_ALIGN_TOP_LEFT, 0, 36);
   lCog = mkLabel(t, F_M, false, "---" DEG);            lv_obj_align(lCog, LV_ALIGN_BOTTOM_LEFT, 0, 0);
 
-  t = mkTile(272, 268, 256, 204, "WIND schb. kn");
+  t = mkTile(pages[UI_NAVIGATION], 272, 220, 256, 180, "WIND schb. kn");
   lAws = mkLabel(t, F_L, false, "--");                 lv_obj_align(lAws, LV_ALIGN_TOP_LEFT, 0, 36);
   lAwa = mkLabel(t, F_M, false, "---" DEG);            lv_obj_align(lAwa, LV_ALIGN_BOTTOM_LEFT, 0, 0);
 
-  t = mkTile(536, 268, 256, 204, "LUFTDRUCK hPa");
+  t = mkTile(pages[UI_NAVIGATION], 536, 220, 256, 180, "LUFTDRUCK hPa");
   lPress = mkLabel(t, F_L, false, "----");             lv_obj_align(lPress, LV_ALIGN_TOP_LEFT, 0, 36);
   lWtemp = mkLabel(t, F_S, false, "Wasser --");        lv_obj_align(lWtemp, LV_ALIGN_BOTTOM_LEFT, 0, -6);
 
-  applyTheme();
+  buildBatteries(); buildEngines();
+  lPage = mkLabel(scr, F_XS, true, ""); lv_obj_align(lPage, LV_ALIGN_BOTTOM_MID, 0, -6);
+  lHint = mkLabel(scr, F_XS, true, ""); lv_obj_align(lHint, LV_ALIGN_BOTTOM_LEFT, 12, -6);
+  applyTheme(); uiSetPage(UI_NAVIGATION);
   lv_timer_create(refreshTimer, 500, nullptr);
 }

@@ -1,7 +1,10 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * Adapted from the Waveshare/Espressif LVGL adapter example.
+ * Modified for Kielio: LVGL 9 direct buffers, synchronization and touch input.
+ */
 #include "esp_lv_adapter_arduino.h"
 
 #include <string.h>
-#include <limits.h>
 
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
@@ -14,7 +17,7 @@ using namespace esp_panel::drivers;
 typedef struct {
     bool initialized;
     bool started;
-    bool rgb_full_refresh;
+    bool rgb_double_buffered;
     esp_lv_adapter_config_t config;
     SemaphoreHandle_t lvgl_mux;
     TaskHandle_t lvgl_task_handle;
@@ -61,7 +64,7 @@ IRAM_ATTR static bool rgb_refresh_finish_cb(void *user_data)
 {
     BaseType_t need_yield = pdFALSE;
     TaskHandle_t task_handle = static_cast<TaskHandle_t>(user_data);
-    xTaskNotifyFromISR(task_handle, ULONG_MAX, eNoAction, &need_yield);
+    vTaskNotifyGiveFromISR(task_handle, &need_yield);
     return (need_yield == pdTRUE);
 }
 
@@ -80,10 +83,11 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
         return;
     }
 
-    if (s_ctx.rgb_full_refresh) {
+    if (s_ctx.rgb_double_buffered) {
         if (lv_display_flush_is_last(disp)) {
             lcd->switchFrameBufferTo(px_map);
-            ulTaskNotifyValueClear(nullptr, ULONG_MAX);
+            // Discard old frame completions and wait for the next boundary.
+            ulTaskNotifyTake(pdTRUE, 0);
             ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         }
         lv_display_flush_ready(disp);
@@ -160,24 +164,28 @@ lv_display_t *esp_lv_adapter_register_display(const esp_lv_adapter_display_confi
     }
 
     s_ctx.lcd = config->lcd;
-    s_ctx.rgb_full_refresh = false;
+    s_ctx.rgb_double_buffered = false;
     s_ctx.buf_allocated = false;
     s_ctx.buf1 = nullptr;
     s_ctx.buf2 = nullptr;
 
     const uint32_t width = config->hor_res;
     const uint32_t height = config->ver_res;
+    const uint32_t pixel_bytes = lv_color_format_get_size(LV_COLOR_FORMAT_RGB565);
     const auto bus_type = s_ctx.lcd->getBus()->getBasicAttributes().type;
-    uint32_t buffer_bytes = width * 40 * sizeof(lv_color_t);
+    // LVGL 9's lv_color_t is RGB888, even when LV_COLOR_DEPTH is 16.
+    uint32_t buffer_bytes = width * 40 * pixel_bytes;
     lv_display_render_mode_t render_mode = LV_DISPLAY_RENDER_MODE_PARTIAL;
 
     if (bus_type == ESP_PANEL_BUS_TYPE_RGB) {
-        s_ctx.buf1 = s_ctx.lcd->getFrameBufferByIndex(0);
-        s_ctx.buf2 = s_ctx.lcd->getFrameBufferByIndex(1);
+        // The panel initially scans buffer 0; render the first frame into buffer 1.
+        s_ctx.buf1 = s_ctx.lcd->getFrameBufferByIndex(1);
+        s_ctx.buf2 = s_ctx.lcd->getFrameBufferByIndex(0);
         if ((s_ctx.buf1 != nullptr) && (s_ctx.buf2 != nullptr)) {
-            buffer_bytes = width * height * sizeof(lv_color_t);
-            render_mode = LV_DISPLAY_RENDER_MODE_FULL;
-            s_ctx.rgb_full_refresh = true;
+            buffer_bytes = width * height * pixel_bytes;
+            // Redraw only dirty areas; LVGL keeps both full-size buffers in sync.
+            render_mode = LV_DISPLAY_RENDER_MODE_DIRECT;
+            s_ctx.rgb_double_buffered = true;
         }
     }
 
@@ -196,7 +204,7 @@ lv_display_t *esp_lv_adapter_register_display(const esp_lv_adapter_display_confi
             return nullptr;
         }
         s_ctx.buf_allocated = true;
-        s_ctx.rgb_full_refresh = false;
+        s_ctx.rgb_double_buffered = false;
     }
 
     s_ctx.display = lv_display_create(width, height);
@@ -239,6 +247,11 @@ esp_err_t esp_lv_adapter_start(void)
         return ESP_ERR_INVALID_STATE;
     }
 
+    // The higher-priority worker must not render before its callback is attached.
+    esp_err_t lock_result = esp_lv_adapter_lock(-1);
+    if (lock_result != ESP_OK) {
+        return lock_result;
+    }
     BaseType_t core_id = (s_ctx.config.task_core_id < 0) ? tskNO_AFFINITY : s_ctx.config.task_core_id;
     BaseType_t ret = xTaskCreatePinnedToCore(
         lvgl_worker,
@@ -250,16 +263,18 @@ esp_err_t esp_lv_adapter_start(void)
         core_id
     );
     if (ret != pdPASS) {
+        esp_lv_adapter_unlock();
         return ESP_ERR_NO_MEM;
     }
 
-    if (s_ctx.rgb_full_refresh) {
+    if (s_ctx.rgb_double_buffered) {
         s_ctx.lcd->attachRefreshFinishCallback(rgb_refresh_finish_cb, s_ctx.lvgl_task_handle);
     } else if (s_ctx.lcd->getBus()->getBasicAttributes().type != ESP_PANEL_BUS_TYPE_RGB) {
         s_ctx.lcd->attachDrawBitmapFinishCallback(draw_bitmap_finish_cb, s_ctx.display);
     }
 
     s_ctx.started = true;
+    esp_lv_adapter_unlock();
     return ESP_OK;
 }
 

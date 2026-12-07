@@ -1,6 +1,11 @@
 #pragma once
 #include <lvgl.h>
 
+enum UiPage { UI_NAVIGATION, UI_BATTERIES, UI_ENGINES, UI_PAGE_COUNT };
+
+void uiSetPage(UiPage page);
+UiPage uiGetPage();
+
 // Oberflaeche aufbauen (unter LVGL-Lock aufrufen). Startet einen 500-ms-Timer,
 // der die Anzeige aus `data` aktualisiert.
 void uiBuild();

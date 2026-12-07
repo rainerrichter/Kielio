@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Based on LVGL 9.5.0 lv_conf_template.h; see LICENSES/LVGL-MIT.txt.
+ * Modified for Kielio: RGB565, fonts, memory and desktop/ESP32 rendering settings.
+ */
 /**
  * @file lv_conf.h
  * Configuration file for v9.5.0
