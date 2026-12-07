@@ -2,7 +2,7 @@
 
 **Signal K dashboard for ESP32 touch displays.**
 
-[GitHub](https://github.com/RRIEMEA/Kielio) · [Build-Prüfung](https://github.com/RRIEMEA/Kielio/actions/workflows/ci.yml) · [Apache-2.0](LICENSE)
+[GitHub](https://github.com/rainerrichter/Kielio) · [Build-Prüfung](https://github.com/rainerrichter/Kielio/actions/workflows/ci.yml) · [Apache-2.0](LICENSE)
 
 Signal-K-Anzeige mit drei Seiten: Navigation, Batterien und Motoren auf einem
 **Waveshare ESP32-S3-Touch-LCD-4.3B(-BOX)** (800×480, Touch).
