@@ -7,6 +7,7 @@ src/secrets.h
 preview/build/
 
 # Local configuration and operating-system files
+/CLAUDE.md
 platformio.local.ini
 .DS_Store
 .env

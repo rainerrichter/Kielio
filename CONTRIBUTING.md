@@ -22,6 +22,28 @@ checks, then generates images under `docs/`. It uses the PlatformIO dependencies
 when available and requires only Python's standard library for PNG generation.
 Hardware tests still require a physical board.
 
+## Architecture and hardware constraints
+
+- `src/main.cpp` handles board startup, Wi-Fi reconnects, WebSocket subscriptions
+  and tide REST requests. `src/signalk.cpp` and `src/data.h` handle Signal K data;
+  `src/ui.cpp` contains the three display pages and touch interaction.
+- Protect shared UI/data access with `esp_lv_adapter_lock()`; the LVGL timer
+  callback already holds the lock. Refresh only the active page and keep swipe
+  transitions without animation.
+- The configured fonts lack German umlauts. Use ASCII UI labels and the available
+  degree/symbol glyphs.
+- Start Wi-Fi before the RGB LCD. Keep `WiFi.persistent(false)` to avoid Wi-Fi
+  configuration writes while the LCD is running.
+- RGB565 buffers need two bytes per pixel, although LVGL 9's `lv_color_t` itself
+  occupies three bytes. The current setup uses DIRECT rendering, two framebuffers,
+  a 12 MHz pixel clock and 20-line bounce buffers on a board with 16 MB flash
+  and 8 MB Octal PSRAM.
+- The SDK is pinned to Arduino 3.1.3 / ESP-IDF 5.3.2. Validate any SDK change with
+  the RGB source and link-map checks below and physical hardware tests.
+
+Standalone cold boot on power-only USB, long-duration onboard operation and rare
+row shifts still need verification. See the current hardware notes in `README.md`.
+
 ## Changing the display driver
 
 Keep the SDK pinned unless you can validate its replacement on hardware.
