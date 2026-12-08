@@ -10,9 +10,12 @@ const char *const SK_SUB_PATHS[] = {
   "environment.tide.*",
   "environment.depth.belowTransducer",
   "navigation.speedOverGround",
+  "navigation.speedThroughWater",
   "navigation.courseOverGroundTrue",
   "environment.wind.speedApparent",
   "environment.wind.angleApparent",
+  "environment.wind.speedTrue",
+  "environment.wind.angleTrueWater",
   "environment.outside.pressure",
   "environment.water.temperature",
   "navigation.position",
@@ -193,6 +196,32 @@ void applyValue(const char *path, JsonVariantConst val) {
   if (!strncmp(path, "electrical.batteries.", 21)) { applyBattery(path + 21, val); return; }
   if (!strncmp(path, "propulsion.", 11)) { applyEngine(path + 11, val); return; }
   if (!strncmp(path, "tanks.", 6)) { applyTank(path + 6, val); return; }
+  // Measurements shared by the navigation and overview pages. Explicit nulls
+  // and invalid values mark the reading unavailable.
+  struct Measurement { const char *path; Val *target; };
+  const Measurement measurements[] = {
+    { "environment.depth.belowTransducer", &data.depth },
+    { "navigation.speedOverGround", &data.sog },
+    { "navigation.speedThroughWater", &data.stw },
+    { "navigation.courseOverGroundTrue", &data.cog },
+    { "environment.wind.speedApparent", &data.aws },
+    { "environment.wind.angleApparent", &data.awa },
+    { "environment.wind.speedTrue", &data.tws },
+    { "environment.wind.angleTrueWater", &data.twa },
+  };
+  for (const auto &measurement : measurements) {
+    if (strcmp(path, measurement.path)) continue;
+    Val &target = *measurement.target;
+    target.has = false;
+    if (!val.is<double>()) return;
+    double x = val.as<double>();
+    if (!isfinite(x)) return;
+    if (&target == &data.awa || &target == &data.twa) {
+      if (fabs(x) > M_PI) return;
+    } else if (x < 0 || (&target == &data.cog && x > 2 * M_PI)) return;
+    target.set(x);
+    return;
+  }
   if (val.isNull()) return;
 
   if (!strcmp(path, "navigation.datetime")) {          // GPS-Zeit -> Systemuhr
@@ -223,12 +252,7 @@ void applyValue(const char *path, JsonVariantConst val) {
   }
   if (!val.is<double>()) return;
   double x = val.as<double>();
-  if      (!strcmp(path, "environment.depth.belowTransducer")) data.depth.set(x);
-  else if (!strcmp(path, "navigation.speedOverGround"))        data.sog.set(x);
-  else if (!strcmp(path, "navigation.courseOverGroundTrue"))   data.cog.set(x);
-  else if (!strcmp(path, "environment.wind.speedApparent"))    data.aws.set(x);
-  else if (!strcmp(path, "environment.wind.angleApparent"))    data.awa.set(x);
-  else if (!strcmp(path, "environment.outside.pressure"))      data.pressure.set(x);
+  if      (!strcmp(path, "environment.outside.pressure"))      data.pressure.set(x);
   else if (!strcmp(path, "environment.water.temperature"))     data.wtemp.set(x);
 }
 

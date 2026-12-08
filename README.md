@@ -4,7 +4,7 @@
 
 [GitHub](https://github.com/rainerrichter/Kielio) · [Build-Prüfung](https://github.com/rainerrichter/Kielio/actions/workflows/ci.yml) · [Apache-2.0](LICENSE)
 
-Signal-K-Anzeige mit vier Seiten: Navigation, Batterien, Motoren und Tanks auf einem
+Signal-K-Anzeige mit fünf Seiten: Navigation, Batterien, Motoren, Tanks und Übersicht auf einem
 **Waveshare ESP32-S3-Touch-LCD-4.3B(-BOX)** (800×480, Touch).
 
 ![Tagmodus](docs/preview_tag.png)
@@ -20,6 +20,10 @@ Signal-K-Anzeige mit vier Seiten: Navigation, Batterien, Motoren und Tanks auf e
 | Tanks | Tanks im Nachtmodus |
 |---|---|
 | ![Tanks](docs/preview_tanks.png) | ![Tanks Nacht](docs/preview_tanks_nacht.png) |
+
+| Übersicht | Übersicht im Nachtmodus |
+|---|---|
+| ![Übersicht](docs/preview_overview.png) | ![Übersicht Nacht](docs/preview_overview_nacht.png) |
 
 Die Bilder sind echte Renderings des UI-Codes (`src/ui.cpp`) mit Beispieldaten,
 erzeugt auf dem PC mit `preview/build.sh`. Auf dem Gerät können Farben und Schärfe leicht abweichen.
@@ -60,7 +64,7 @@ Bibliotheken LVGL 9.5, ArduinoJson und WebSockets automatisch herunter (mehrere 
 
 ## Bedienung
 
-- **Nach links wischen:** Navigation → Batterien → Motoren → Tanks → Navigation.
+- **Nach links wischen:** Navigation → Batterien → Motoren → Tanks → Übersicht → Navigation.
 - **Nach rechts wischen:** zurück, ebenfalls im Umlauf. Seitenwechsel ohne Animation.
 - **Kurz tippen:** Tag ↔ Nacht (Rotlicht)
 - **Lange drücken:** Beleuchtung aus; kurz tippen schaltet wieder ein
@@ -94,6 +98,30 @@ umgerechnet. Die Schmutzwasser-Karte zeigt bevorzugt **Schwarzwasser**, sonst
 **Grauwasser**, und nennt den verwendeten Typ ausdrücklich. Beide Typen werden
 getrennt gespeichert und nicht zusammengerechnet. Sind beide vorhanden, wird
 der Grauwassertank auf dieser Seite nicht zusätzlich angezeigt.
+
+Die **Übersicht** bündelt die wichtigsten Daten für unterwegs in einer eigenen
+Instrumentenansicht für 800 × 480 Pixel:
+
+- Windskala relativ zum Bug: Backbord links, Steuerbord rechts. Der gefüllte
+  Zeiger zeigt den scheinbaren Wind (AWA), der Konturzeiger den wahren Windwinkel
+  über Wasser (TWA). In der Mitte steht die scheinbare Windgeschwindigkeit (AWS).
+  Die Skala ist keine Kompassrose; Kurs über Grund (COG) steht separat bei SOG.
+- Große Werte für Fahrt über Grund (SOG), Fahrt durchs Wasser (STW), Tiefe unter
+  dem Geber und wahre Windgeschwindigkeit über Wasser (TWS).
+- Drehzahl, Kühlmitteltemperatur, Öldruck und Ladespannung des ersten erkannten
+  Motors. Name beziehungsweise Instanz-ID steht unten links; die Werte stammen
+  durchgehend von diesem Motor, ohne Ersatzwerte von einer anderen Batterie oder
+  einem anderen Motor. Beide Motoren bleiben auf der Motorseite sichtbar.
+
+STW und wahrer Wind werden direkt aus `navigation.speedThroughWater`,
+`environment.wind.speedTrue` und `environment.wind.angleTrueWater` übernommen
+(siehe [Navigation](https://github.com/SignalK/specification/blob/master/schemas/groups/navigation.json)
+und [Wind](https://github.com/SignalK/specification/blob/master/schemas/groups/environment.json)).
+Sie werden auf dem Display nicht aus GPS- oder anderen Daten berechnet.
+Fehlende oder ungültige Werte bleiben `--`, fehlende Windwinkel blenden den
+jeweiligen Zeiger aus. Veraltete Werte und Zeiger werden ausgegraut; bei veralteten
+scheinbaren Winddaten erscheint zusätzlich `WIND VERALTET`. Tag/Nacht und die
+bisherige Tipp-/Langdruckbedienung funktionieren auch auf dieser Seite.
 
 ## Lokaler Demo-Test
 
@@ -129,6 +157,9 @@ sowie zwei laufende Motoren (BB/StB) mit etwa 2200 U/min.
 Die Tankseite erhält einen Dieseltank (150 l, etwa 71 %), einen Frischwassertank
 (240 l, etwa 38 %) und einen Schwarzwassertank (60 l, etwa 64 %). Die Füllstände
 ändern sich langsam; alle Werte sind simuliert.
+Für die Übersicht liefert die Demo zusätzlich Fahrt durchs Wasser sowie passenden
+wahren Wind über Wasser. Nur im Demo-Skript wird dafür ein synthetisches
+Winddreieck ohne Abdrift berechnet; der Display-Client empfängt reguläre Signal-K-Werte.
 Der normale Build `pio run -e ws43b -t upload` verwendet weiterhin die Serveradresse
 aus `src/config.h` (standardmäßig `10.10.10.1`).
 
@@ -159,8 +190,10 @@ aus `src/config.h` (standardmäßig `10.10.10.1`).
 Benötigt einen C/C++-Compiler, `ar` und Python 3; `git` nur, wenn die Bibliotheken
 noch nicht über PlatformIO vorhanden sind. Keine zusätzlichen Python-Pakete nötig.
 Die Vorschau prüft auch den Signal-K-Parser, Einheiten, veraltete Werte, Tanktypen
-und ungültige Füllstände sowie die Wisch-/Tipp-/Langdruckbedienung über alle vier
-Seiten mit simulierten LVGL-Touchereignissen.
+und ungültige Füllstände sowie die Wisch-/Tipp-/Langdruckbedienung über alle fünf
+Seiten mit simulierten LVGL-Touchereignissen. Die Übersicht wird zusätzlich mit
+fehlenden und veralteten Daten gerendert; ein Bildtest prüft, dass negative
+Windwinkel links und positive rechts erscheinen.
 
 ## Stromversorgung
 

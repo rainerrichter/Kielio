@@ -1,7 +1,7 @@
 #pragma once
 #include <lvgl.h>
 
-enum UiPage { UI_NAVIGATION, UI_BATTERIES, UI_ENGINES, UI_TANKS, UI_PAGE_COUNT };
+enum UiPage { UI_NAVIGATION, UI_BATTERIES, UI_ENGINES, UI_TANKS, UI_OVERVIEW, UI_PAGE_COUNT };
 
 void uiSetPage(UiPage page);
 UiPage uiGetPage();

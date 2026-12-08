@@ -19,7 +19,8 @@ static bool nightMode = false;
 static bool backlightOff = false;
 static UiPage currentPage = UI_NAVIGATION;
 static lv_obj_t *pages[UI_PAGE_COUNT];
-static lv_obj_t *tiles[16]; static size_t nTiles = 0;
+static constexpr size_t MAX_TILES = 24;
+static lv_obj_t *tiles[MAX_TILES]; static size_t nTiles = 0;
 static lv_obj_t *fgL[128]; static size_t nFg = 0;
 static lv_obj_t *dimL[128]; static size_t nDim = 0;
 static lv_obj_t *lClock, *lPos, *lStatus, *lPage, *lHint;
@@ -31,6 +32,13 @@ struct TankWidgets { lv_obj_t *tile, *name, *kind, *level, *bar, *status, *volum
 static BatteryWidgets batteries[MAX_BATTERIES];
 static EngineWidgets engines[MAX_ENGINES];
 static TankWidgets tanks[3];
+struct OverviewWidgets {
+  lv_obj_t *dial, *windTitle, *aws, *awa, *sog, *cog, *stw, *tws, *twa, *depth;
+  lv_obj_t *rpm, *coolant, *oil, *voltage;
+};
+static OverviewWidgets overview;
+struct WindDialState { double apparent = 0, trueWater = 0; bool hasApparent = false, hasTrue = false, freshApparent = false, freshTrue = false; };
+static WindDialState windDial;
 
 static bool clockValid() { return time(nullptr) > 1700000000; }
 static void fmtLocal(time_t t, char *buf, size_t n) {
@@ -62,7 +70,7 @@ static lv_obj_t *mkTile(lv_obj_t *parent, int x, int y, int w, int h, const char
   lv_obj_set_style_pad_all(t, 12, 0);
   lv_obj_remove_flag(t, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_remove_flag(t, LV_OBJ_FLAG_CLICKABLE);
-  LV_ASSERT(nTiles < 16); tiles[nTiles++] = t;
+  LV_ASSERT(nTiles < MAX_TILES); tiles[nTiles++] = t;
   if (title[0]) { lv_obj_t *l = mkLabel(t, F_S, true, title); lv_obj_align(l, LV_ALIGN_TOP_LEFT, 0, 0); }
   return t;
 }
@@ -85,6 +93,7 @@ static void applyTheme() {
     lv_obj_set_style_bg_color(t.bar, lv_color_hex(th.border), LV_PART_MAIN);
     lv_obj_set_style_bg_color(t.bar, lv_color_hex(th.acc), LV_PART_INDICATOR);
   }
+  lv_obj_invalidate(overview.dial);
 }
 static void showValue(lv_obj_t *l, const Val &v, const char *fmt, double scale = 1, double offset = 0) {
   char text[48];
@@ -204,6 +213,86 @@ static void refreshTanks() {
     setText(w.capacity, text);
   }
 }
+
+static lv_point_precise_t windPoint(int cx, int cy, double radians, int radius) {
+  return { (lv_value_precise_t)lround(cx + sin(radians) * radius),
+           (lv_value_precise_t)lround(cy - cos(radians) * radius) };
+}
+static void windLine(lv_layer_t *layer, lv_point_precise_t from, lv_point_precise_t to,
+                     uint32_t color, int width, lv_opa_t opacity = LV_OPA_COVER) {
+  lv_draw_line_dsc_t line; lv_draw_line_dsc_init(&line);
+  line.p1 = from; line.p2 = to; line.color = lv_color_hex(color);
+  line.width = width; line.opa = opacity; line.round_start = line.round_end = true;
+  lv_draw_line(layer, &line);
+}
+static void drawWindDial(lv_event_t *event) {
+  lv_obj_t *dial = (lv_obj_t *)lv_event_get_target(event);
+  lv_layer_t *layer = lv_event_get_layer(event);
+  lv_area_t area; lv_obj_get_coords(dial, &area);
+  const int cx = area.x1 + 147, cy = area.y1 + 112;
+  const Theme &th = nightMode ? NIGHT : DAY;
+  lv_draw_arc_dsc_t ring; lv_draw_arc_dsc_init(&ring);
+  ring.center = { cx, cy }; ring.radius = 96; ring.width = 2;
+  ring.start_angle = 0; ring.end_angle = 360; ring.color = lv_color_hex(th.border);
+  lv_draw_arc(layer, &ring);
+  for (int angle = 0; angle < 360; angle += 15) {
+    double radians = angle * M_PI / 180;
+    windLine(layer, windPoint(cx, cy, radians, angle % 90 ? 90 : 84),
+             windPoint(cx, cy, radians, 96), th.dim, angle % 90 ? 1 : 2);
+  }
+  // Wind comes FROM the indicated side. A is filled; W is an outlined pointer.
+  auto marker = [&](double angle, bool fresh, bool apparent) {
+    lv_point_precise_t points[] = { windPoint(cx, cy, angle, apparent ? 80 : 74),
+      windPoint(cx, cy, angle - 0.075, apparent ? 107 : 88),
+      windPoint(cx, cy, angle + 0.075, apparent ? 107 : 88) };
+    uint32_t color = apparent ? th.acc : (nightMode ? 0xC62828 : 0xE7B65A);
+    lv_opa_t opacity = fresh ? LV_OPA_COVER : LV_OPA_40;
+    if (apparent) {
+      lv_draw_triangle_dsc_t triangle; lv_draw_triangle_dsc_init(&triangle);
+      for (int i = 0; i < 3; ++i) triangle.p[i] = points[i];
+      triangle.color = lv_color_hex(color); triangle.opa = opacity;
+      lv_draw_triangle(layer, &triangle);
+    } else for (int i = 0; i < 3; ++i) windLine(layer, points[i], points[(i + 1) % 3], color, 2, opacity);
+  };
+  if (windDial.hasTrue) marker(windDial.trueWater, windDial.freshTrue, false);
+  if (windDial.hasApparent) marker(windDial.apparent, windDial.freshApparent, true);
+}
+static void showWindAngle(lv_obj_t *label, const Val &angle, const char *prefix) {
+  char text[48];
+  if (angle.has) snprintf(text, sizeof text, "%s%s %03d" DEG, prefix,
+    angle.v < 0 ? "BB" : "StB", (int)lround(fabs(angle.v) * 180 / M_PI));
+  else snprintf(text, sizeof text, "%s--", prefix);
+  setText(label, text); setStale(label, angle.fresh());
+}
+static void refreshOverview() {
+  showValue(overview.aws, data.aws, "%.1f", 1.943844);
+  showWindAngle(overview.awa, data.awa, "AWA ");
+  showValue(overview.sog, data.sog, "%.1f", 1.943844);
+  showValue(overview.stw, data.stw, "%.1f", 1.943844);
+  showValue(overview.tws, data.tws, "%.1f", 1.943844);
+  showWindAngle(overview.twa, data.twa, "TWA ");
+  showValue(overview.depth, data.depth, "%.1f");
+  char text[64];
+  if (data.cog.has) snprintf(text, sizeof text, "COG %03d" DEG, deg(data.cog.v));
+  else snprintf(text, sizeof text, "COG --");
+  setText(overview.cog, text); setStale(overview.cog, data.cog.fresh());
+  bool staleWind = (data.aws.has && !data.aws.fresh()) || (data.awa.has && !data.awa.fresh());
+  setText(overview.windTitle, staleWind ? "WIND VERALTET" : "WIND ZUM BUG");
+  WindDialState next = { data.awa.v, data.twa.v, data.awa.has, data.twa.has, data.awa.fresh(), data.twa.fresh() };
+  if (next.apparent != windDial.apparent || next.trueWater != windDial.trueWater ||
+      next.hasApparent != windDial.hasApparent || next.hasTrue != windDial.hasTrue ||
+      next.freshApparent != windDial.freshApparent || next.freshTrue != windDial.freshTrue) {
+    windDial = next; lv_obj_invalidate(overview.dial);
+  }
+  const auto &engine = data.engines[0];
+  showValue(overview.rpm, engine.revolutions, "%.0f", 60);
+  showValue(overview.coolant, engine.coolantTemperature, "%.1f" DEG "C", 1, -273.15);
+  showValue(overview.oil, engine.oilPressure, "%.1f bar", 0.00001);
+  showValue(overview.voltage, engine.alternatorVoltage, "%.2f V");
+  if (engine.id[0]) snprintf(text, sizeof text, "Motor: %.24s", engine.name[0] ? engine.name : engine.id);
+  else snprintf(text, sizeof text, "Kein Motor erkannt");
+  setText(lHint, text);
+}
 void uiRefresh() {
   char text[96];
   if (clockValid()) fmtLocal(time(nullptr), text, sizeof text); else snprintf(text, sizeof text, "--:--");
@@ -215,10 +304,11 @@ void uiRefresh() {
     setText(lPos, text); setStale(lPos, data.lat.fresh() && data.lon.fresh());
     refreshNavigation();
   } else {
-    setText(lPos, currentPage == UI_BATTERIES ? "Batterien" : (currentPage == UI_ENGINES ? "Motoren" : "Tanks")); setStale(lPos, true);
+    setText(lPos, currentPage == UI_BATTERIES ? "Batterien" : (currentPage == UI_ENGINES ? "Motoren" : (currentPage == UI_TANKS ? "Tanks" : "Uebersicht"))); setStale(lPos, true);
     if (currentPage == UI_BATTERIES) refreshBatteries();
     else if (currentPage == UI_ENGINES) refreshEngines();
-    else refreshTanks();
+    else if (currentPage == UI_TANKS) refreshTanks();
+    else refreshOverview();
   }
   switch (linkState) {
     case LINK_NO_WIFI: setText(lStatus, LV_SYMBOL_WIFI " kein WLAN"); break;
@@ -237,7 +327,7 @@ void uiSetPage(UiPage page) {
     if (i == page) lv_obj_remove_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
   }
-  static const char *const titles[] = { "NAVIGATION", "BATTERIEN", "MOTOREN", "TANKS" };
+  static const char *const titles[] = { "NAVIGATION", "BATTERIEN", "MOTOREN", "TANKS", "UEBERSICHT" };
   char text[64]; snprintf(text, sizeof text, LV_SYMBOL_LEFT "   %s  %d/%d   " LV_SYMBOL_RIGHT, titles[page], page + 1, UI_PAGE_COUNT);
   setText(lPage, text);
   setText(lHint, page == UI_BATTERIES ? "+ Entladen / - Laden" : "");
@@ -324,6 +414,42 @@ static void buildTanks() {
     w.capacity = positionedLabel(w.tile, F_XS, true, "Kapazitaet: --", 0, 354);
   }
 }
+static void buildOverview() {
+  lv_obj_t *tile = mkTile(pages[UI_OVERVIEW], 8, 0, 320, 292, "");
+  overview.windTitle = positionedLabel(tile, F_S, true, "WIND ZUM BUG", 0, 0);
+  overview.dial = lv_obj_create(tile); lv_obj_remove_style_all(overview.dial);
+  lv_obj_set_pos(overview.dial, 0, 22); lv_obj_set_size(overview.dial, 294, 224);
+  lv_obj_remove_flag(overview.dial, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_remove_flag(overview.dial, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_event_cb(overview.dial, drawWindDial, LV_EVENT_DRAW_MAIN, nullptr);
+  lv_obj_t *label = mkLabel(overview.dial, F_XS, true, "BUG"); lv_obj_align(label, LV_ALIGN_TOP_MID, 0, 1);
+  label = positionedLabel(overview.dial, F_XS, true, "BB", 7, 103);
+  label = positionedLabel(overview.dial, F_XS, true, "StB", 264, 103);
+  positionedLabel(tile, F_XS, true, "Voll: scheinbar / Kontur: wahr", 0, 247);
+  overview.aws = mkLabel(overview.dial, F_L, false, "--"); lv_obj_align(overview.aws, LV_ALIGN_TOP_MID, 0, 66);
+  label = mkLabel(overview.dial, F_XS, true, "AWS kn"); lv_obj_align(label, LV_ALIGN_TOP_MID, 0, 120);
+  overview.awa = mkLabel(overview.dial, F_S, false, "AWA --"); lv_obj_align(overview.awa, LV_ALIGN_TOP_MID, 0, 145);
+  auto navTile = [&](int x, int y, const char *title, const char *note, lv_obj_t **footer) {
+    lv_obj_t *card = mkTile(pages[UI_OVERVIEW], x, y, 224, 142, title);
+    lv_obj_t *value = positionedLabel(card, F_L, false, "--", 0, 26);
+    lv_obj_t *caption = positionedLabel(card, F_XS, true, note, 0, 96);
+    if (footer) *footer = caption;
+    return value;
+  };
+  overview.sog = navTile(336, 0, "SOG  kn", "COG --", &overview.cog);
+  overview.depth = navTile(568, 0, "TIEFE  m", "unter Geber", nullptr);
+  overview.stw = navTile(336, 150, "STW  kn", "durchs Wasser", nullptr);
+  overview.tws = navTile(568, 150, "TWS  kn", "TWA --", &overview.twa);
+  auto engineTile = [&](int x, const char *title) {
+    lv_obj_t *card = mkTile(pages[UI_OVERVIEW], x, 300, 190, 100, "");
+    positionedLabel(card, F_XS, true, title, 0, 0);
+    return positionedLabel(card, F_M, false, "--", 0, 34);
+  };
+  overview.rpm = engineTile(8, "DREHZAHL U/min");
+  overview.coolant = engineTile(206, "KUEHLMITTEL");
+  overview.oil = engineTile(404, "OELDRUCK");
+  overview.voltage = engineTile(602, "LADESPANNUNG");
+}
 void uiBuild() {
   lv_obj_t *scr = lv_screen_active();
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
@@ -365,7 +491,7 @@ void uiBuild() {
   lPress = mkLabel(t, F_L, false, "----");             lv_obj_align(lPress, LV_ALIGN_TOP_LEFT, 0, 36);
   lWtemp = mkLabel(t, F_S, false, "Wasser --");        lv_obj_align(lWtemp, LV_ALIGN_BOTTOM_LEFT, 0, -6);
 
-  buildBatteries(); buildEngines(); buildTanks();
+  buildBatteries(); buildEngines(); buildTanks(); buildOverview();
   lPage = mkLabel(scr, F_XS, true, ""); lv_obj_align(lPage, LV_ALIGN_BOTTOM_MID, 0, -6);
   lHint = mkLabel(scr, F_XS, true, ""); lv_obj_align(lHint, LV_ALIGN_BOTTOM_LEFT, 12, -6);
   applyTheme(); uiSetPage(UI_NAVIGATION);

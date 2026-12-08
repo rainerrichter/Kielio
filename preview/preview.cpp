@@ -38,6 +38,7 @@ static void tap(lv_indev_t *indev) {
   touch(indev, 400, 240, true); touch(indev, 400, 240, false, 80);
 }
 static lv_obj_t *findText(lv_obj_t *obj, const char *text) {
+  if (lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN)) return nullptr;
   if (lv_obj_check_type(obj, &lv_label_class) && !strcmp(lv_label_get_text(obj), text)) return obj;
   for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i) {
     if (lv_obj_t *found = findText(lv_obj_get_child(obj, i), text)) return found;
@@ -104,6 +105,9 @@ int main(int argc, char **argv) {
   uiSetPage(UI_TANKS); render(); savePpm((std::string(out) + "/preview_tanks_start.ppm").c_str());
   assert(findText(lv_screen_active(), "Keine Tankdaten"));
   assert(findText(lv_screen_active(), "Fuellstand unbekannt"));
+  uiSetPage(UI_OVERVIEW); render(); savePpm((std::string(out) + "/preview_overview_start.ppm").c_str());
+  assert(findText(lv_screen_active(), "AWA --")); assert(findText(lv_screen_active(), "COG --"));
+  assert(findText(lv_screen_active(), "Kein Motor erkannt"));
   uiSetPage(UI_NAVIGATION);
 
   // 2) Beispieldaten als Signal-K-Delta (SI-Einheiten wie im Signal K Standard)
@@ -117,9 +121,12 @@ int main(int argc, char **argv) {
     + R"({"path":"environment.tide.stationName","value":"Cuxhaven"},)"
     + R"({"path":"environment.depth.belowTransducer","value":6.4},)"
     + R"({"path":"navigation.speedOverGround","value":2.83},)"
+    + R"({"path":"navigation.speedThroughWater","value":3.05},)"
     + R"({"path":"navigation.courseOverGroundTrue","value":4.276},)"
     + R"({"path":"environment.wind.speedApparent","value":7.2},)"
     + R"({"path":"environment.wind.angleApparent","value":-0.785},)"
+    + R"({"path":"environment.wind.speedTrue","value":5.5},)"
+    + R"({"path":"environment.wind.angleTrueWater","value":-1.22},)"
     + R"({"path":"environment.outside.pressure","value":101320},)"
     + R"({"path":"environment.water.temperature","value":281.75},)"
     + R"({"path":"navigation.position","value":{"latitude":53.8721,"longitude":8.7065}})"
@@ -185,17 +192,30 @@ int main(int argc, char **argv) {
   assert(findText(lv_screen_active(), "64 %")); assert(findText(lv_screen_active(), "Schwarzwasser"));
   assert(findText(lv_screen_active(), "106 l")); assert(findText(lv_screen_active(), "Kapazitaet: 240 l"));
   uiSetNight(true); render(); savePpm((std::string(out) + "/preview_tanks_nacht.ppm").c_str());
+  uiSetNight(false);
+  uiSetPage(UI_OVERVIEW); render(); savePpm((std::string(out) + "/preview_overview.ppm").c_str());
+  assert(findText(lv_screen_active(), "5.5")); assert(findText(lv_screen_active(), "5.9"));
+  assert(findText(lv_screen_active(), "10.7")); assert(findText(lv_screen_active(), "COG 245" "\xC2\xB0"));
+  assert(findText(lv_screen_active(), "AWA BB 045" "\xC2\xB0"));
+  assert(findText(lv_screen_active(), "TWA BB 070" "\xC2\xB0"));
+  assert(findText(lv_screen_active(), "2200")); assert(findText(lv_screen_active(), "82.0" "\xC2\xB0" "C"));
+  assert(findText(lv_screen_active(), "2.8 bar")); assert(findText(lv_screen_active(), "14.20 V"));
+  assert(findText(lv_screen_active(), "Motor: Motor BB"));
+  uiSetNight(true); render(); savePpm((std::string(out) + "/preview_overview_nacht.ppm").c_str());
 
   // Exercise actual LVGL touch processing, including slow drags and tap/hold separation.
   uiSetNight(false); uiSetPage(UI_NAVIGATION); render();
   swipe(indev, true); assert(uiGetPage() == UI_BATTERIES && !uiIsNight() && backlightOn);
   swipe(indev, true); assert(uiGetPage() == UI_ENGINES && !uiIsNight());
   swipe(indev, true); assert(uiGetPage() == UI_TANKS && !uiIsNight());
+  swipe(indev, true); assert(uiGetPage() == UI_OVERVIEW && !uiIsNight());
   swipe(indev, true); assert(uiGetPage() == UI_NAVIGATION);
+  swipe(indev, false); assert(uiGetPage() == UI_OVERVIEW);
   swipe(indev, false); assert(uiGetPage() == UI_TANKS);
   swipe(indev, false); assert(uiGetPage() == UI_ENGINES);
   tap(indev); assert(uiIsNight());
   swipe(indev, true, 80); assert(uiGetPage() == UI_TANKS && uiIsNight() && backlightOn);
+  swipe(indev, true, 80); assert(uiGetPage() == UI_OVERVIEW && uiIsNight() && backlightOn);
   swipe(indev, true, 80); assert(uiGetPage() == UI_NAVIGATION && uiIsNight() && backlightOn);
   touch(indev, 400, 240, true);
   for (int i = 0; i < 8; ++i) touch(indev, 400, 240, true, 100);
@@ -263,6 +283,44 @@ int main(int argc, char **argv) {
   data = savedData;
   printf("Parser/UI: Tanktypen, Grau-/Schwarzwasser, Liter, Instanzgrenzen und ungueltige Werte OK\n");
 
+  // Check the rendered dial: negative wind is port (left), positive starboard.
+  auto cyanPixels = [&](int x1, int x2) {
+    int count = 0;
+    for (int y = 175; y < 215; ++y) for (int x = x1; x < x2; ++x) {
+      uint16_t pixel = fb[y * W + x];
+      if ((pixel & 31) > 20 && ((pixel >> 11) & 31) < 15 && ((pixel >> 5) & 63) > 30) ++count;
+    }
+    return count;
+  };
+  uiSetNight(false); uiSetPage(UI_OVERVIEW);
+  data.twa.has = false; data.awa.set(-M_PI / 2); render();
+  assert(cyanPixels(45, 105) > 40 && cyanPixels(232, 290) == 0);
+  data.awa.set(M_PI / 2); render();
+  assert(cyanPixels(45, 105) == 0 && cyanPixels(232, 290) > 40);
+  value.set(nullptr); applyValue("environment.wind.angleApparent", value.as<JsonVariantConst>()); render();
+  assert(findText(lv_screen_active(), "AWA --"));
+  assert(cyanPixels(45, 105) == 0 && cyanPixels(232, 290) == 0);
+  for (const char *path : { "navigation.speedThroughWater", "environment.wind.speedTrue", "environment.wind.angleTrueWater" }) {
+    value.set(nullptr); applyValue(path, value.as<JsonVariantConst>());
+  }
+  assert(!data.stw.has && !data.tws.has && !data.twa.has);
+  render(); savePpm((std::string(out) + "/preview_overview_partial.ppm").c_str());
+  assert(findText(lv_screen_active(), "TWA --"));
+  for (double invalid : { INFINITY * 1.0, NAN * 1.0, -0.1 }) {
+    value.set(invalid); applyValue("navigation.speedThroughWater", value.as<JsonVariantConst>());
+    applyValue("environment.wind.speedTrue", value.as<JsonVariantConst>());
+    assert(!data.stw.has && !data.tws.has);
+  }
+  value.set(4.0); applyValue("environment.wind.angleTrueWater", value.as<JsonVariantConst>());
+  assert(!data.twa.has);
+  value.set(0); applyValue("navigation.speedThroughWater", value.as<JsonVariantConst>());
+  applyValue("environment.wind.speedTrue", value.as<JsonVariantConst>());
+  assert(data.stw.has && data.tws.has && data.stw.v == 0 && data.tws.v == 0);
+  data.engines[0].alternatorVoltage.has = false; render();
+  assert(!findText(lv_screen_active(), "14.20 V"));  // No fallback to a different engine or battery.
+  data = savedData;
+  printf("Uebersicht: Windseiten, fehlende/ungueltige Werte, Null und Motorzuordnung OK\n");
+
   // 3) Tiefe/Wind seit 30 s nicht mehr aktualisiert -> ausgegraut
   uiSetNight(false);
   uiSetPage(UI_NAVIGATION);
@@ -277,6 +335,9 @@ int main(int argc, char **argv) {
   uiSetPage(UI_TANKS); render(); savePpm((std::string(out) + "/preview_tanks_veraltet.ppm").c_str());
   assert(lv_obj_get_style_text_opa(findText(lv_screen_active(), "71 %"), LV_PART_MAIN) == LV_OPA_40);
   assert(findText(lv_screen_active(), "Fuellstand veraltet"));
+  uiSetPage(UI_OVERVIEW); render(); savePpm((std::string(out) + "/preview_overview_veraltet.ppm").c_str());
+  assert(findText(lv_screen_active(), "WIND VERALTET"));
+  assert(lv_obj_get_style_text_opa(findText(lv_screen_active(), "10.7"), LV_PART_MAIN) == LV_OPA_40);
   lv_mem_monitor_t memory; lv_mem_monitor(&memory);
   printf("LVGL-Speicher: %u Bytes maximal belegt, %u Bytes frei\n", (unsigned)memory.max_used, (unsigned)memory.free_size);
   return 0;

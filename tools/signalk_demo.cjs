@@ -48,14 +48,23 @@ const highTime = new Date(startedAt + (2 * 60 + 14) * 60000).toISOString();
 const lowTime = new Date(startedAt + (8 * 60 + 27) * 60000).toISOString();
 function publish() {
   const phase = (Date.now() - startedAt) / 1000;
+  const stw = 3.05 + 0.1 * Math.sin(phase / 12);
+  const aws = 7.2 + 0.4 * Math.sin(phase / 7);
+  const awa = (-45 + 5 * Math.sin(phase / 9)) * Math.PI / 180;
+  // Synthetic wind triangle over water (no leeway), for the demo only.
+  const trueForward = aws * Math.cos(awa) - stw;
+  const trueSide = aws * Math.sin(awa);
   const values = {
     'navigation.datetime': new Date().toISOString(),
     'navigation.position': { latitude: 53.8721, longitude: 8.7065 },
     'navigation.speedOverGround': 2.83 + 0.15 * Math.sin(phase / 8),
+    'navigation.speedThroughWater': stw,
     'navigation.courseOverGroundTrue': (245 + 3 * Math.sin(phase / 12)) * Math.PI / 180,
     'environment.depth.belowTransducer': 6.4 + 0.3 * Math.sin(phase / 10),
-    'environment.wind.speedApparent': 7.2 + 0.4 * Math.sin(phase / 7),
-    'environment.wind.angleApparent': (-45 + 5 * Math.sin(phase / 9)) * Math.PI / 180,
+    'environment.wind.speedApparent': aws,
+    'environment.wind.angleApparent': awa,
+    'environment.wind.speedTrue': Math.hypot(trueForward, trueSide),
+    'environment.wind.angleTrueWater': Math.atan2(trueSide, trueForward),
     'environment.outside.pressure': 101320,
     'environment.water.temperature': 281.75,
     'environment.tide.stationName': 'DEMO Cuxhaven',

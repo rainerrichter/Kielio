@@ -41,6 +41,7 @@ struct EngineData {
 // Alle angezeigten Daten. Lesen/Schreiben nur unter dem LVGL-Lock.
 struct BoatData {
   Val depth, sog, cog, aws, awa, pressure, wtemp, lat, lon;
+  Val stw, tws, twa;
   Val tideHeightHigh, tideHeightLow, tideHeightNow;
   time_t tideTimeHigh = 0, tideTimeLow = 0;
   char   station[48] = "";
