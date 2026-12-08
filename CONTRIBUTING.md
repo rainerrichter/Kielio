@@ -45,7 +45,9 @@ Real HTTPS/WSS negative tests against the separate TLS demo:
 - Persist settings only before LCD startup or through the safe shutdown/reboot
   path. Flash writes while RGB bounce DMA is active can disable the cache needed
   by the RGB interrupt and crash the device. Stop LCD/VSYNC before deleting the
-  LVGL task, then write one bounded NVS blob and reboot. Never save in UI callbacks.
+  LVGL task, then write one bounded NVS blob and reboot. Every reset path must
+  also stop RGB before Wi-Fi shutdown and ESP.restart; AP shutdown can otherwise
+  trigger a cache-disabled panic. Never save in UI callbacks.
 - Keep CA verification enabled on both clients. Never add `setInsecure()`, URL
   tokens, automatic plaintext fallback or credential-bearing redirects. Check
   `connection_policy.h` before any network client is started.

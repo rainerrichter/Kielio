@@ -77,6 +77,13 @@ static void halt(const char *msg) { Serial.println(msg); while (true) delay(1000
 void uiRequestSetup() { setupRequested = true; }
 void uiRequestRestart() { restartRequested = true; }
 static void restartDevice(bool intoSetup = false) {
+  // ESP.restart also touches flash/cache. Stop RGB before Wi-Fi shutdown events
+  // and the reset sequence, including ordinary setup/back-button restarts.
+  uiSetBacklight(false);
+  if (esp_lv_adapter_shutdown_for_flash() != ESP_OK) halt("Display konnte vor Neustart nicht gestoppt werden");
+  if (setupMode) setupPortalStop();
+  WiFi.mode(WIFI_OFF);
+  delay(50);
   setupBootMagic[0] = intoSetup ? SETUP_MAGIC : 0;
   setupBootMagic[1] = intoSetup ? ~SETUP_MAGIC : 0;
   ESP.restart();

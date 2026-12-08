@@ -61,7 +61,8 @@ von `/signalk/v1/requests/` oder `/signalk/v1/access/requests/` desselben TLS-Ho
 Die Konfiguration liegt als einzelner, begrenzter NVS-Datensatz im Display.
 Normale Firmwareupdates erhalten WLAN, Host, CA, UUID und Gerätefreigabe;
 ein vollständiges Flash-Löschen entfernt sie. Vor NVS-Schreibzugriffen werden
-RGB-DMA und LVGL angehalten, anschließend startet das Display neu.
+RGB-DMA und LVGL angehalten, anschließend startet das Display neu. Auch normale
+Setup-/Zurück-Neustarts halten den RGB-Treiber vor dem WLAN-Abschalten an.
 Der Standard-Build enthält keine persönlichen Zugangsdaten.
 
 Das Setup ist ein eigener AP-Modus mit maximal einem WLAN-Client, ohne parallele
@@ -215,7 +216,8 @@ Die Einrichtung ist zusätzlich für Desktop und Smartphone-Breite im Browser
 geprüft. Am angeschlossenen ESP32 wurden Geräteanfrage, Lesefreigabe ohne Ablauf,
 Speichern bei gestopptem RGB-Treiber und anschließender Neustart geprüft.
 Die allgemeine Firmware ohne eingebrannte Zugangsdaten verwendet die gespeicherte
-Konfiguration weiter. Nach Neustart des Demoservers verbindet sich das Display
+Konfiguration weiter. Der Wechsel in den Setup-Modus und zurück hält den
+RGB-Treiber vor dem Reset an. Nach Neustart des Demoservers verbindet sich das Display
 mit derselben Gerätefreigabe erneut.
 
 Die vollständige Eingabe und Speicherung über ein echtes Smartphone im
