@@ -7,7 +7,7 @@
 Signal-K-Anzeige mit fünf Seiten: Navigation, Batterien, Motoren, Tanks und Übersicht auf einem
 **Waveshare ESP32-S3-Touch-LCD-4.3B(-BOX)** (800×480, Touch).
 
-![Tagmodus](docs/preview_tag.png)
+![Übersichtsseite mit Demodaten](docs/preview_overview.png)
 
 | Nachtmodus (Rotlicht) | Veraltete Werte ausgegraut | Start ohne Daten |
 |---|---|---|
@@ -21,9 +21,9 @@ Signal-K-Anzeige mit fünf Seiten: Navigation, Batterien, Motoren, Tanks und Üb
 |---|---|
 | ![Tanks](docs/preview_tanks.png) | ![Tanks Nacht](docs/preview_tanks_nacht.png) |
 
-| Übersicht | Übersicht im Nachtmodus |
+| Navigation im Tagmodus | Übersicht im Nachtmodus |
 |---|---|
-| ![Übersicht](docs/preview_overview.png) | ![Übersicht Nacht](docs/preview_overview_nacht.png) |
+| ![Navigation Tag](docs/preview_tag.png) | ![Übersicht Nacht](docs/preview_overview_nacht.png) |
 
 Die Bilder sind echte Renderings des UI-Codes (`src/ui.cpp`) mit Beispieldaten,
 erzeugt auf dem PC mit `preview/build.sh`. Auf dem Gerät können Farben und Schärfe leicht abweichen.
