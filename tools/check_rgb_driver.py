@@ -13,7 +13,7 @@ for name, expected in sources.items():
     if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
         raise SystemExit(f"Upstream RGB source changed: {path.relative_to(root)}")
 
-for environment in ("ws43b", "ws43b-demo"):
+for environment in ("ws43b", "ws43b-demo", "ws43b-demo-tls"):
     path = root / ".pio/build" / environment / "firmware.map"
     if not path.exists():
         raise SystemExit(f"Build {environment} before checking its linker map")

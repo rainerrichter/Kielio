@@ -6,20 +6,26 @@ const os = require('node:os');
 const { randomBytes } = require('node:crypto');
 
 const serverDir = path.resolve(process.argv[2] || process.env.KIELIO_SIGNALK_SERVER || path.join(__dirname, '../.pio/signalk-server/node_modules/signalk-server'));
-const runtimeDir = path.resolve(__dirname, '../.pio/signalk-demo');
+const useTls = process.env.KIELIO_DEMO_TLS === '1';
+const runtimeDir = path.resolve(__dirname, useTls ? '../.pio/signalk-demo-tls' : '../.pio/signalk-demo');
 fs.mkdirSync(runtimeDir, { recursive: true });
+let provision;
+if (useTls) {
+  provision = JSON.parse(fs.readFileSync(path.join(runtimeDir, 'provision.json'), 'utf8'));
+  if (provision.expiresAt <= Date.now() / 1000) throw new Error('Demo token expired; regenerate local TLS demo credentials.');
+}
 // Eigene Konfiguration; der vorhandene Server und ~/.signalk bleiben unveraendert.
 process.env.SIGNALK_NODE_CONFIG_DIR = runtimeDir;
 process.env.SIGNALK_DISABLE_SERVER_UPDATES = '1';
 const securityConfig = {
   immutableConfig: true,
-  allow_readonly: true,
+  allow_readonly: !useTls,
   allowNewUserRegistration: false,
   allowDeviceAccessRequests: false,
   expiration: '1d',
-  secretKey: randomBytes(32).toString('hex'),
+  secretKey: useTls ? provision.secretKey : randomBytes(32).toString('hex'),
   users: [],
-  devices: []
+  devices: useTls ? [{ clientId: provision.clientId, permissions: 'readonly', description: 'Kielio TLS demo' }] : []
 };
 fs.writeFileSync(path.join(runtimeDir, 'security.json'), JSON.stringify(securityConfig), { mode: 0o600 });
 
@@ -30,10 +36,12 @@ const server = new Server({
     appPath: serverDir,
     configPath: runtimeDir,
     settings: {
-      port: 3000,
+      port: useTls ? 3444 : 3000,
+      ssl: useTls,
+      sslport: 3443,
       mdns: false,
       pipedProviders: [],
-      interfaces: { plugins: false },
+      interfaces: { plugins: false, tcp: false, 'nmea-tcp': false },
       security: { strategy: './tokensecurity' }
     },
     defaults: { vessels: { self: {
@@ -125,7 +133,7 @@ server.start().then(() => {
   console.log('Kielio DEMO: simulierte Daten jede Sekunde; keine Navigationsdaten.');
   for (const addresses of Object.values(os.networkInterfaces())) {
     for (const address of addresses || []) {
-      if (address.family === 'IPv4' && !address.internal) console.log(`Demo-Server: http://${address.address}:3000`);
+      if (address.family === 'IPv4' && !address.internal) console.log(`Demo-Server: ${useTls ? 'https' : 'http'}://${address.address}:${useTls ? 3443 : 3000}`);
     }
   }
 }).catch(error => { console.error(error); process.exit(1); });

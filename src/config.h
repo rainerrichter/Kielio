@@ -7,8 +7,29 @@
 #ifndef SK_HOST
 #define SK_HOST        "10.10.10.1"
 #endif
+// Secure by default. Plain HTTP is an explicit, token-free legacy/demo option.
+#ifndef SK_USE_TLS
+#define SK_USE_TLS     1
+#endif
+#if SK_USE_TLS != 0 && SK_USE_TLS != 1
+#error SK_USE_TLS must be 0 or 1
+#endif
+#if SK_USE_TLS
+#define SK_TLS_STATUS "TLS"
+#else
+#define SK_TLS_STATUS "OK"
+#endif
 #ifndef SK_PORT
-#define SK_PORT        3000
+#define SK_PORT        (SK_USE_TLS ? 3443 : 3000)
+#endif
+static_assert(SK_PORT > 0 && SK_PORT <= 65535, "Invalid Signal K port");
+
+// First use the onboard time server; public NTP is only a fallback.
+#ifndef SK_NTP_SERVER
+#define SK_NTP_SERVER SK_HOST
+#endif
+#ifndef SK_NTP_FALLBACK
+#define SK_NTP_FALLBACK "pool.ntp.org"
 #endif
 
 // Zeitzone (POSIX-Format). Mitteleuropa mit Sommerzeit:

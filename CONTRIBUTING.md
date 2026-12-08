@@ -7,13 +7,17 @@ Issues, tested fixes and hardware reports are welcome.
 
 1. Install PlatformIO Core 6.2.0 and a C/C++ compiler (for desktop tests).
 2. Copy `src/secrets.example.h` to `src/secrets.h` and enter Wi-Fi credentials.
+   For TLS operation, copy `src/signalk_security.example.h` to ignored
+   `src/signalk_security.h` and configure the public CA certificate and a readonly
+   device token. Neither personal firmware nor tokens belong in Git.
 3. Set the onboard Signal K host in `src/config.h`. For a demo computer, copy
    `platformio.local.example.ini` to ignored `platformio.local.ini` and set its IP.
 4. Build and verify:
 
 ```sh
-pio run -e ws43b -e ws43b-demo
+pio run -e ws43b -e ws43b-demo -e ws43b-demo-tls
 python3 tools/check_rgb_driver.py
+python3 tools/check_connection_policy.py
 ./preview/build.sh
 ```
 
@@ -21,6 +25,9 @@ The preview runs parser, unit-conversion, stale-value and simulated LVGL touch
 checks, then generates images under `docs/`. It uses the PlatformIO dependencies
 when available and requires only Python's standard library for PNG generation.
 Hardware tests still require a physical board.
+Real HTTPS/WSS negative tests against the separate TLS demo:
+`node tools/check_tls_demo.cjs` (Node >= 22 and OpenSSL required; see
+`docs/secure_connection.md`). These tests must never target a real boat server.
 
 ## Architecture and hardware constraints
 
@@ -34,6 +41,18 @@ Hardware tests still require a physical board.
   degree/symbol glyphs.
 - Start Wi-Fi before the RGB LCD. Keep `WiFi.persistent(false)` to avoid Wi-Fi
   configuration writes while the LCD is running.
+- Keep CA verification enabled on both clients. Never add `setInsecure()`, URL
+  tokens, automatic plaintext fallback or credential-bearing redirects. Check
+  `connection_policy.h` before any network client is started.
+- The pinned SDK lacks X.509 validity-date checks. Both HTTP and WebSocket
+  connections must use `KielioSecureClient`, including CA/peer-chain date checks
+  before connect returns. Preserve `WEBSOCKETS_NETWORK_TYPE=10` and the adapter
+  in `include/WebSocketsNetworkClientSecure.h`; do not silently revert to the stock
+  TLS client. The pre-build script gives this header priority; main.cpp asserts
+  the selected client type at compile time.
+- HTTPS tide polling and WSS run sequentially to limit internal TLS/DMA memory
+  use. Do not start a second TLS session while the WebSocket client is connected.
+  The LVGL task continues during time sync, connection setup and retry backoff.
 - RGB565 buffers need two bytes per pixel, although LVGL 9's `lv_color_t` itself
   occupies three bytes. The current setup uses DIRECT rendering, two framebuffers,
   a 12 MHz pixel clock and 20-line bounce buffers on a board with 16 MB flash

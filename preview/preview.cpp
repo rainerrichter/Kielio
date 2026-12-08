@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <utility>
 #include <cassert>
 #include <cmath>
 #include "data.h"
@@ -338,6 +339,14 @@ int main(int argc, char **argv) {
   uiSetPage(UI_OVERVIEW); render(); savePpm((std::string(out) + "/preview_overview_veraltet.ppm").c_str());
   assert(findText(lv_screen_active(), "WIND VERALTET"));
   assert(lv_obj_get_style_text_opa(findText(lv_screen_active(), "10.7"), LV_PART_MAIN) == LV_OPA_40);
+  for (const auto &status : { std::pair<LinkState, const char *>{LINK_SECURITY_CONFIG, "Konfig pruefen"},
+      {LINK_WAIT_TIME, "Uhrzeit fehlt"}, {LINK_AUTH_FAILED, "Zugriff abgelehnt"},
+      {LINK_TLS_ERROR, "TLS/Server ?"}, {LINK_SYNCING, "Datenabgleich"} }) {
+    linkState = status.first; uiRefresh();
+    assert(findText(lv_screen_active(), status.second));
+  }
+  linkState = LINK_OK; uiRefresh();
+  assert(findText(lv_screen_active(), LV_SYMBOL_WIFI " Signal K " SK_TLS_STATUS));
   lv_mem_monitor_t memory; lv_mem_monitor(&memory);
   printf("LVGL-Speicher: %u Bytes maximal belegt, %u Bytes frei\n", (unsigned)memory.max_used, (unsigned)memory.free_size);
   return 0;

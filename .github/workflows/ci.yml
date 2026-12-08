@@ -28,7 +28,9 @@ jobs:
       - name: Configure placeholder credentials
         run: cp src/secrets.example.h src/secrets.h
       - name: Build firmware
-        run: pio run -e ws43b -e ws43b-demo
+        run: pio run -e ws43b -e ws43b-demo -e ws43b-demo-tls
+      - name: Check connection security policy
+        run: python3 tools/check_connection_policy.py
       - name: Verify pinned RGB driver and linker maps
         run: python3 tools/check_rgb_driver.py
       - name: Render previews and run parser / touch tests

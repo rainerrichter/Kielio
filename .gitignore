@@ -4,6 +4,7 @@
 .vscode/launch.json
 .vscode/ipch
 src/secrets.h
+src/signalk_security.h
 preview/build/
 
 # Local configuration and operating-system files

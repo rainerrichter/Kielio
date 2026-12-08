@@ -313,7 +313,13 @@ void uiRefresh() {
   switch (linkState) {
     case LINK_NO_WIFI: setText(lStatus, LV_SYMBOL_WIFI " kein WLAN"); break;
     case LINK_NO_SIGNALK: setText(lStatus, LV_SYMBOL_WIFI " Signal K ?"); break;
-    default: setText(lStatus, LV_SYMBOL_WIFI " Signal K OK"); break;
+    case LINK_SECURITY_CONFIG: setText(lStatus, "Konfig pruefen"); break;
+    case LINK_WAIT_TIME: setText(lStatus, "Uhrzeit fehlt"); break;
+    case LINK_AUTH_FAILED: setText(lStatus, "Zugriff abgelehnt"); break;
+    case LINK_TLS_ERROR: setText(lStatus, "TLS/Server ?"); break;
+    case LINK_SYNCING: setText(lStatus, "Datenabgleich"); break;
+    case LINK_OK: setText(lStatus, LV_SYMBOL_WIFI " Signal K " SK_TLS_STATUS); break;
+    default: setText(lStatus, LV_SYMBOL_WIFI " Signal K ?"); break;
   }
 }
 static void refreshTimer(lv_timer_t *) { uiRefresh(); }

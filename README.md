@@ -32,8 +32,8 @@ erzeugt auf dem PC mit `preview/build.sh`. Auf dem Gerät können Farben und Sch
 
 ```
 Sensoren (NMEA 0183/2000) ─┐
-Internet → signalk-tides ──┼─► Signal K Server (Raspberry Pi, Port 3000)
-                           │            │  WLAN, WebSocket + REST
+Tidenmodell → signalk-tides ┼─► Signal K Server (Raspberry Pi, TLS-Port 3443)
+                           │            │  WLAN, WSS + HTTPS
                            │            ▼
                            └──  ESP32-S3 Display (eigenständig, nur Strom nötig)
 ```
@@ -45,10 +45,10 @@ Internet → signalk-tides ──┼─► Signal K Server (Raspberry Pi, Port 3
    Vorhersagen lokal mit Slackwater und benötigt keinen API-Schlüssel. Ältere Versionen
    verwenden andere Datenquellen; am Bootsserver die installierte Version prüfen.
    Im **Data Browser** prüfen, dass `environment.tide.*` ankommt.
-2. Einen aktuellen, gepatchten Signal-K-Server verwenden. Ist **Security** aktiv:
-   *Security → Settings* → **„Allow Readonly Access“** einschalten. Das erlaubt
-   anonymen Lesezugriff im Netzwerk; nur im vertrauenswürdigen Bord-WLAN verwenden
-   (siehe [Sicherheit](#sicherheit)).
+2. Einen aktuellen, gepatchten Signal-K-Server mit **HTTPS/WSS und Geräteauthentifizierung**
+   verwenden. Kielio nutzt standardmäßig TLS mit Zertifikatsprüfung und einem
+   Lesetoken. Anonymer Lesezugriff ist dafür nicht nötig.
+   Einrichtung: [Sichere Verbindung](docs/secure_connection.md).
 3. Dem Pi eine **feste IP** geben (OpenPlotter-Hotspot meist `10.10.10.1`).
 
 ## 2. Projekt in VS Code öffnen
@@ -56,7 +56,9 @@ Internet → signalk-tides ──┼─► Signal K Server (Raspberry Pi, Port 3
 1. VS Code + Erweiterung **PlatformIO IDE** installieren (wird beim Öffnen vorgeschlagen).
 2. Diesen Ordner öffnen (*Datei → Ordner öffnen*).
 3. `src/secrets.example.h` nach `src/secrets.h` kopieren, WLAN-Name und Passwort eintragen.
-4. In `src/config.h` die IP des Signal K Servers anpassen.
+4. `src/signalk_security.example.h` nach `src/signalk_security.h` kopieren und
+   Server-CA-Zertifikat sowie Geräte-Lesetoken eintragen. In `src/config.h` Host,
+   Port (TLS standardmäßig `3443`) und erreichbaren NTP-Zeitserver anpassen.
 5. Display per USB-C anschließen → PlatformIO-Leiste unten: **Upload** (→), dann **Serial Monitor**.
 
 Beim ersten Build lädt PlatformIO das ESP32-Paket (arduino-esp32 3.1.3) und die
@@ -130,6 +132,12 @@ simulierte Daten für alle Anzeigefelder liefern. Der Server selbst ist nicht im
 Projekt enthalten; mitgeliefert wird nur das Demo-Skript. Eine aktuelle, gepatchte
 Serverversion verwenden (siehe [Sicherheit](#sicherheit)). Den Installationsordner übergeben:
 
+**Für TLS und Authentifizierung:** Die [TLS-Demo-Anleitung](docs/secure_connection.md#lokale-tls-demo)
+erzeugt eine lokale CA und einen Geräte-Lesetoken und verwendet `ws43b-demo-tls`.
+Die folgenden Schritte beschreiben die ausdrücklich unverschlüsselte Legacy-Demo
+mit `SK_USE_TLS=0`. Sie darf keinen Token verwenden; `src/signalk_security.h` muss
+dafür fehlen oder einen leeren `SK_AUTH_TOKEN` enthalten.
+
 ```bash
 node tools/signalk_demo.cjs /pfad/zum/signalk-server
 ```
@@ -160,8 +168,8 @@ Die Tankseite erhält einen Dieseltank (150 l, etwa 71 %), einen Frischwassertan
 Für die Übersicht liefert die Demo zusätzlich Fahrt durchs Wasser sowie passenden
 wahren Wind über Wasser. Nur im Demo-Skript wird dafür ein synthetisches
 Winddreieck ohne Abdrift berechnet; der Display-Client empfängt reguläre Signal-K-Werte.
-Der normale Build `pio run -e ws43b -t upload` verwendet weiterhin die Serveradresse
-aus `src/config.h` (standardmäßig `10.10.10.1`).
+Der normale Build `pio run -e ws43b -t upload` verwendet die Serveradresse aus
+`src/config.h` (standardmäßig `10.10.10.1:3443`, TLS und Token erforderlich).
 
 ## Aufbau
 
@@ -172,14 +180,19 @@ aus `src/config.h` (standardmäßig `10.10.10.1`).
 | `src/ui.cpp` | Oberfläche (LVGL 9) |
 | `src/config.h` | IP, Port, Zeitzone, Zeiten |
 | `src/secrets.h` | WLAN-Zugang (nicht im Repository) |
+| `src/signalk_security.h` | CA-Zertifikat und Geräte-Token (nicht im Repository) |
+| `src/connection_policy.h` | Sperren für fehlende TLS-Konfiguration, Uhrzeit und Token über HTTP |
 | `include/lv_conf.h` | LVGL-Konfiguration (Schriftgrößen 20/32/48 aktiv) |
+| `include/KielioSecureClient.h`, `include/certificate_dates.h` | Gemeinsamer TLS-Client mit ergänzender Zertifikats-Datumsprüfung |
+| `include/WebSocketsNetworkClientSecure.h` | Custom-Netzwerkadapter für den WebSocket-Client |
 | `include/esp_panel_board_custom_conf.h` | Pins/Treiber des 4.3B (von Waveshare) |
 | `src/esp_lv_adapter_arduino.*` | LVGL-Anbindung (von Waveshare) |
 | `src/esp_rgb_panel_override.*`, `lib/esp_lcd_rgb_override/` | SDK-genauer RGB-Treiber mit Wiederherstellung nur bei Bedarf und DMA-Resetzähler |
 | `lib/` | ESP32_Display_Panel, ESP32_IO_Expander, esp-lib-utils (von Waveshare) |
 | `preview/` | PC-Vorschau: rendert `docs/preview_*.png` |
-| `tools/lvgl_fix.py` | deaktiviert LVGLs ARM-Assemblerdatei für den ESP32-Build |
+| `tools/lvgl_fix.py` | deaktiviert LVGLs ARM-Assemblerdatei und priorisiert den TLS-Adapter-Header |
 | `tools/signalk_demo.cjs` | startet den vorhandenen lokalen Signal-K-Server mit simulierten Anzeigedaten |
+| `tools/setup_tls_demo.py`, `tools/check_tls_demo.cjs` | Private TLS-Demo einrichten und HTTPS/WSS-Negativtests ausführen |
 
 ## Vorschau neu erzeugen (Linux/macOS/WSL)
 
@@ -203,17 +216,19 @@ mit eigener kleiner Sicherung.
 ## Sicherheit
 
 Kielio liest Daten aus Signal K und sendet keine Steuerbefehle an Motoren oder
-Batteriesysteme. Die Verbindung verwendet derzeit **unverschlüsseltes HTTP und
-WebSocket ohne Geräteauthentifizierung**. TLS und Zugriffstoken sind geplant,
-aber noch nicht implementiert.
+Batteriesysteme. Standardmäßig verwendet die Verbindung **HTTPS/WSS mit
+Serverzertifikatsprüfung und Geräte-Token im Authorization-Header**. Fehlende
+CA, fehlender Token oder eine nicht gesetzte Uhrzeit sperren den Verbindungsaufbau.
+Es gibt keinen automatischen Rückfall auf HTTP und keinen Modus ohne
+Zertifikatsprüfung. Ein Token wird im expliziten HTTP-Legacymodus nicht gesendet.
 
 - Display und Server nur in einem vertrauenswürdigen Bord-WLAN betreiben, vom
   Gäste-WLAN trennen und keine Internet-Portfreigabe für Signal K einrichten.
 - Den separat betriebenen Signal-K-Server aktuell halten. Die kritische
   [Sicherheitslücke GHSA-4xm8-rg9h-jhq2](https://github.com/SignalK/signalk-server/security/advisories/GHSA-4xm8-rg9h-jhq2)
   wurde in Serverversion 2.34.0 behoben; eine aktuelle, gepatchte Version verwenden.
-- `src/secrets.h`, `platformio.local.ini` und `.pio/` sind von Git ausgeschlossen.
-  Persönlich kompilierte Firmware kann dennoch WLAN-Zugangsdaten enthalten und
+- `src/secrets.h`, `src/signalk_security.h`, `platformio.local.ini` und `.pio/`
+  sind von Git ausgeschlossen. Persönlich kompilierte Firmware kann dennoch WLAN-Zugangsdaten und Tokens enthalten und
   darf mit diesen Zugangsdaten nicht als öffentlicher Download veröffentlicht werden.
 - `Signal K OK` bestätigt die Verbindung, nicht die Aktualität der Messwerte.
   Die bisherige Alterserkennung verwendet die Empfangszeit, nicht den Zeitstempel
@@ -230,7 +245,13 @@ Hinweise zum vertraulichen Melden von Sicherheitsproblemen: [SECURITY.md](SECURI
 | Anzeige oben rechts | Ursache |
 |---|---|
 | `kein WLAN` | SSID/Passwort in `src/secrets.h` falsch, außer Reichweite |
-| `Signal K ?` | falsche IP/Port, Signal K läuft nicht, oder Security ohne Readonly |
+| `Signal K ?` | falscher Host/Port, Server oder Datenstrom nicht erreichbar |
+| `Konfig pruefen` | CA/Token/Host fehlen oder sind ungültig; auch ein Token im HTTP-Modus wird gesperrt |
+| `Uhrzeit fehlt` | NTP noch nicht erreichbar; TLS wartet auf eine gesetzte Uhrzeit |
+| `Zugriff abgelehnt` | Token ungültig, abgelaufen, widerrufen oder ohne passende Leserechte |
+| `TLS/Server ?` | TLS-Aufbau fehlgeschlagen: Zertifikat, Hostname, Uhrzeit, Erreichbarkeit oder Port prüfen |
+| `Signal K TLS` | verschlüsselte Verbindung nach erfolgreicher HTTPS-Abfrage und WSS-Aufbau |
+| `Datenabgleich` | kurze REST-Aktualisierung vor dem erneuten Aufbau des Datenstroms |
 | Tidenfeld leer | Plugin liefert nichts → im Signal K Data Browser prüfen |
 | Bild verschiebt sich bei WLAN-Last | bekanntes ESP32-S3-RGB-Thema, siehe FAQ von ESP32_Display_Panel („screen drift“) |
 | Kein Text im Serial Monitor | `-DARDUINO_USB_CDC_ON_BOOT=1` in `platformio.ini` prüfen |
@@ -253,18 +274,16 @@ Hinweise zum vertraulichen Melden von Sicherheitsproblemen: [SECURITY.md](SECURI
 
 ## Nächste geplante Schritte
 
-Die folgenden Punkte sind geplant und noch nicht abgeschlossen:
+Erledigte Grundlagen und nächste Schritte:
 
 1. [ ] **Datenqualität sichtbar machen:** Signal-K-Kontext, Zeitstempel, Nullwerte
    und Wertebereiche prüfen; veraltete oder ungültige Daten deutlich kennzeichnen.
    Für Tidenvorhersagen eine passende Gültigkeitsprüfung ergänzen.
-2. [ ] **Verschlüsselte Verbindung ergänzen:** konfigurierbares TLS für den
-   WebSocket-Datenstrom (`wss://`) und REST-Abfragen (`https://`) mit Prüfung des
-   Serverzertifikats. Einrichtung einer lokalen Zertifizierungsstelle für den
-   Bordserver dokumentieren und die Uhrzeitversorgung für die Zertifikatsprüfung
-   auch ohne Internet klären.
-3. [ ] **Geräteauthentifizierung ergänzen:** optionales Signal-K-Zugriffstoken mit
-   ausschließlich Leserechten für beide Verbindungen unterstützen.
+2. [x] **Verschlüsselte Verbindung ergänzen:** TLS für WebSocket und REST mit
+   CA-/Hostnamenprüfung, Uhrzeitsperre und Anleitung für lokale CA und Bord-NTP.
+3. [x] **Geräteauthentifizierung ergänzen:** Geräte-Token für beide Verbindungen,
+   lokale TLS-Demo mit ausschließlich Leserechten und Negativtests.
+   Automatische Geräteanmeldung und Token-Erneuerung bleiben weitere Ausbauschritte.
 4. [ ] **Bordbetrieb absichern:** autonomen Kaltstart ohne Rechner, längeren
    Dauerlauf, WLAN-Ausfall und Wiederverbindung sowie TLS-Speicherbedarf und
    Zertifikatsfehler auf dem Display testen. Anschließend die echten Batterie-,
@@ -274,7 +293,8 @@ Die folgenden Punkte sind geplant und noch nicht abgeschlossen:
 ## Entwicklung und Beiträge
 
 Build- und Testanleitung: [CONTRIBUTING.md](CONTRIBUTING.md).
-Die GitHub-Prüfung baut beide Firmware-Varianten und führt Vorschau-/Parser-/Touchtests aus.
+Die GitHub-Prüfung baut alle drei Firmware-Varianten und führt Verbindungs-Policy-,
+Vorschau-/Parser-/Touchtests aus.
 Probleme bitte mit Boardversion, Firmwarestand, Serverversion und nachvollziehbaren
 Schritten melden. Zugangsdaten und ungefilterte Backups nicht anhängen.
 
