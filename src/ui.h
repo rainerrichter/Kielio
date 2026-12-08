@@ -19,3 +19,8 @@ bool uiIsNight();
 
 // Vom Hauptprogramm bereitzustellen: Hintergrundbeleuchtung ein/aus
 void uiSetBacklight(bool on);
+
+// Application handles these outside LVGL callbacks.
+void uiRequestSetup();
+void uiRequestRestart();
+void uiBuildSetup(const char *ssid, const char *password);

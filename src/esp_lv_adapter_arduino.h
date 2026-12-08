@@ -70,6 +70,8 @@ uint8_t esp_lv_adapter_get_required_frame_buffer_count(
 esp_err_t esp_lv_adapter_init(const esp_lv_adapter_config_t *config);
 esp_err_t esp_lv_adapter_start(void);
 esp_err_t esp_lv_adapter_deinit(void);
+// One-way shutdown before NVS writes. Caller must reboot after saving.
+esp_err_t esp_lv_adapter_shutdown_for_flash(void);
 esp_err_t esp_lv_adapter_lock(int32_t timeout_ms);
 void esp_lv_adapter_unlock(void);
 lv_display_t *esp_lv_adapter_register_display(const esp_lv_adapter_display_config_t *config);

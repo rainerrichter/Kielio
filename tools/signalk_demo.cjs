@@ -12,26 +12,34 @@ fs.mkdirSync(runtimeDir, { recursive: true });
 let provision;
 if (useTls) {
   provision = JSON.parse(fs.readFileSync(path.join(runtimeDir, 'provision.json'), 'utf8'));
-  if (provision.expiresAt <= Date.now() / 1000) throw new Error('Demo token expired; regenerate local TLS demo credentials.');
+  if (provision.expiresAt != null && provision.expiresAt <= Date.now() / 1000) console.warn('Old compile-time demo token expired; use device enrollment for a new readonly grant.');
 }
 // Eigene Konfiguration; der vorhandene Server und ~/.signalk bleiben unveraendert.
 process.env.SIGNALK_NODE_CONFIG_DIR = runtimeDir;
 process.env.SIGNALK_DISABLE_SERVER_UPDATES = '1';
+const previous = useTls && fs.existsSync(path.join(runtimeDir,'security.json')) ? JSON.parse(fs.readFileSync(path.join(runtimeDir,'security.json'),'utf8')) : {};
 const securityConfig = {
-  immutableConfig: true,
+  ...previous,
+  immutableConfig: !useTls,
   allow_readonly: !useTls,
   allowNewUserRegistration: false,
-  allowDeviceAccessRequests: false,
-  expiration: '1d',
+  allowDeviceAccessRequests: useTls,
+  // Human login lifetime stays finite; device approvals explicitly choose NEVER.
+  expiration: useTls ? '1h' : '1d',
   secretKey: useTls ? provision.secretKey : randomBytes(32).toString('hex'),
-  users: [],
-  devices: useTls ? [{ clientId: provision.clientId, permissions: 'readonly', description: 'Kielio TLS demo' }] : []
+  users: useTls ? (previous.users || []) : [],
+  devices: useTls ? (previous.devices || [{ clientId: provision.clientId, permissions: 'readonly', description: 'Kielio TLS demo' }]) : []
 };
+if (useTls && !securityConfig.users.some(user => user.username === 'kielio-demo-admin')) {
+  const bcrypt = require(require.resolve('bcryptjs',{paths:[serverDir]}));
+  securityConfig.users.push({username:'kielio-demo-admin',type:'admin',password:bcrypt.hashSync(randomBytes(32).toString('hex'),10)});
+}
 fs.writeFileSync(path.join(runtimeDir, 'security.json'), JSON.stringify(securityConfig), { mode: 0o600 });
 
 const Server = require(serverDir);
+// Read security.json through the normal server path so approvals are persisted.
+// Passing securityConfig as an argument would keep all later changes in RAM only.
 const server = new Server({
-  securityConfig,
   config: {
     appPath: serverDir,
     configPath: runtimeDir,

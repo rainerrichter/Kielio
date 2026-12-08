@@ -299,6 +299,21 @@ void esp_lv_adapter_unlock(void)
     }
 }
 
+esp_err_t esp_lv_adapter_shutdown_for_flash(void)
+{
+    if (!s_ctx.initialized) return ESP_OK;
+    // Wait until no flush is running. Stop RGB DMA/VSYNC before deleting the
+    // worker: its TaskHandle is the ISR callback user_data. Hold the mutex until
+    // deinit deletes it, so no task can render into the released framebuffers.
+    esp_err_t result = esp_lv_adapter_lock(-1);
+    if (result != ESP_OK) return result;
+    if (s_ctx.lcd != nullptr && !s_ctx.lcd->del()) {
+        esp_lv_adapter_unlock();
+        return ESP_FAIL;
+    }
+    return esp_lv_adapter_deinit();
+}
+
 esp_err_t esp_lv_adapter_deinit(void)
 {
     if (!s_ctx.initialized) {

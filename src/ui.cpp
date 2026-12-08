@@ -318,7 +318,9 @@ void uiRefresh() {
     case LINK_AUTH_FAILED: setText(lStatus, "Zugriff abgelehnt"); break;
     case LINK_TLS_ERROR: setText(lStatus, "TLS/Server ?"); break;
     case LINK_SYNCING: setText(lStatus, "Datenabgleich"); break;
-    case LINK_OK: setText(lStatus, LV_SYMBOL_WIFI " Signal K " SK_TLS_STATUS); break;
+    case LINK_PAIRING: setText(lStatus, "Freigabe am Server"); break;
+    case LINK_PAIR_DENIED: setText(lStatus, "Freigabe pruefen"); break;
+    case LINK_OK: setText(lStatus, signalKTls ? LV_SYMBOL_WIFI " Signal K TLS" : LV_SYMBOL_WIFI " Signal K OK"); break;
     default: setText(lStatus, LV_SYMBOL_WIFI " Signal K ?"); break;
   }
 }
@@ -456,6 +458,42 @@ static void buildOverview() {
   overview.oil = engineTile(404, "OELDRUCK");
   overview.voltage = engineTile(602, "LADESPANNUNG");
 }
+static void setupDialog(lv_event_t *) {
+  lv_obj_t *overlay = lv_obj_create(lv_screen_active());
+  lv_obj_set_size(overlay,800,480); lv_obj_set_pos(overlay,0,0);
+  lv_obj_remove_flag(overlay,LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_style_bg_color(overlay,lv_color_hex(0x000000),0); lv_obj_set_style_bg_opa(overlay,LV_OPA_80,0);
+  lv_obj_t *box = lv_obj_create(overlay); lv_obj_set_size(box,630,240); lv_obj_center(box);
+  lv_obj_set_style_bg_color(box,lv_color_hex(0x111B25),0); lv_obj_remove_flag(box,LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_t *label = lv_label_create(box); lv_obj_set_style_text_font(label,F_M,0); lv_label_set_text(label,"Kielio einrichten?"); lv_obj_set_pos(label,4,0);
+  lv_obj_set_style_text_color(label,lv_color_hex(0xE8E8E8),0);
+  label = lv_label_create(box); lv_obj_set_style_text_font(label,F_S,0); lv_label_set_text(label,"Die Anzeige startet neu. Danach per Handy\nmit dem Setup-WLAN verbinden."); lv_obj_set_pos(label,4,55);
+  lv_obj_set_style_text_color(label,lv_color_hex(0xC0CCD8),0);
+  for (int i=0;i<2;++i) {
+    lv_obj_t *button=lv_button_create(box); lv_obj_set_size(button,270,55); lv_obj_set_pos(button,i?300:4,135);
+    label=lv_label_create(button); lv_obj_set_style_text_font(label,F_S,0); lv_label_set_text(label,i?"Einrichten":"Abbrechen"); lv_obj_center(label);
+    if(i) lv_obj_add_event_cb(button,[](lv_event_t *){uiRequestSetup();},LV_EVENT_CLICKED,nullptr);
+    else lv_obj_add_event_cb(button,[](lv_event_t *event){lv_obj_delete((lv_obj_t *)lv_event_get_user_data(event));},LV_EVENT_CLICKED,overlay);
+  }
+}
+void uiBuildSetup(const char *ssid, const char *password) {
+  auto label=[](const char *text,const lv_font_t *font,int x,int y) {
+    lv_obj_t *obj=lv_label_create(lv_screen_active()); lv_label_set_text(obj,text); lv_obj_set_style_text_font(obj,font,0);
+    lv_obj_set_style_text_color(obj,lv_color_hex(0xE8E8E8),0); lv_obj_set_pos(obj,x,y); return obj;
+  };
+  lv_obj_set_style_bg_color(lv_screen_active(),lv_color_hex(0x000000),0);
+  lv_obj_remove_flag(lv_screen_active(),LV_OBJ_FLAG_SCROLLABLE);
+  label("Kielio einrichten",F_M,28,22);
+  label("1. Mit Handy oder Rechner ins Setup-WLAN",F_S,28,83);
+  label(ssid,F_M,28,126); label("WLAN-Passwort:",F_S,28,184); label(password,F_M,28,214);
+  label("2. Im Browser oeffnen:",F_S,28,282); label("http://192.168.4.1",F_M,28,315);
+  label("QR-Code verbindet mit dem Setup-WLAN.",F_XS,28,382);
+  lv_obj_t *qr=lv_qrcode_create(lv_screen_active()); lv_qrcode_set_size(qr,190); lv_qrcode_set_dark_color(qr,lv_color_hex(0)); lv_qrcode_set_light_color(qr,lv_color_hex(0xFFFFFF)); lv_obj_set_pos(qr,575,123);
+  char wifi[160]; snprintf(wifi,sizeof wifi,"WIFI:T:WPA;S:%s;P:%s;;",ssid,password); lv_qrcode_update(qr,wifi,strlen(wifi));
+  lv_obj_t *button=lv_button_create(lv_screen_active()); lv_obj_set_pos(button,552,410); lv_obj_set_size(button,220,46);
+  lv_obj_t *text=lv_label_create(button); lv_obj_set_style_text_font(text,F_S,0); lv_label_set_text(text,"Zurueck / Neustart"); lv_obj_center(text);
+  lv_obj_add_event_cb(button,[](lv_event_t *){uiRequestRestart();},LV_EVENT_CLICKED,nullptr);
+}
 void uiBuild() {
   lv_obj_t *scr = lv_screen_active();
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
@@ -500,6 +538,10 @@ void uiBuild() {
   buildBatteries(); buildEngines(); buildTanks(); buildOverview();
   lPage = mkLabel(scr, F_XS, true, ""); lv_obj_align(lPage, LV_ALIGN_BOTTOM_MID, 0, -6);
   lHint = mkLabel(scr, F_XS, true, ""); lv_obj_align(lHint, LV_ALIGN_BOTTOM_LEFT, 12, -6);
+  lv_obj_t *settingsButton=lv_button_create(scr); lv_obj_set_size(settingsButton,44,28); lv_obj_align(settingsButton,LV_ALIGN_BOTTOM_RIGHT,-8,-2);
+  lv_obj_set_style_bg_color(settingsButton,lv_color_hex(0x202830),0);
+  lv_obj_t *gear=mkLabel(settingsButton,F_S,false,LV_SYMBOL_SETTINGS); lv_obj_center(gear);
+  lv_obj_add_event_cb(settingsButton,setupDialog,LV_EVENT_CLICKED,nullptr);
   applyTheme(); uiSetPage(UI_NAVIGATION);
   lv_timer_create(refreshTimer, 500, nullptr);
 }

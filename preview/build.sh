@@ -35,6 +35,7 @@ subprocess.run(['c++', '-std=c++17', '-O1', '-Wall', *flags, '-Istub', '-I../src
 BUILD
 mkdir -p ../docs
 build/preview ../docs
+build/preview ../docs setup
 # PPM -> PNG mit Python-Standardbibliothek; kein Pillow erforderlich.
 python3 - <<'PNG'
 import pathlib, struct, zlib

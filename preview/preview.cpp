@@ -16,6 +16,10 @@
 
 BoatData data;
 volatile LinkState linkState = LINK_OK;
+bool signalKTls = SK_USE_TLS;
+static bool setupRequested = false;
+void uiRequestSetup() { setupRequested = true; }
+void uiRequestRestart() {}
 static uint32_t fakeMs = 100000;          // simulierte millis()
 uint32_t millis() { return fakeMs; }
 static bool backlightOn = true;
@@ -84,15 +88,23 @@ static void render() {
 }
 
 int main(int argc, char **argv) {
+  setvbuf(stdout,nullptr,_IONBF,0);
   const char *out = argc > 1 ? argv[1] : ".";
   setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1); tzset();
 
   lv_init();
   lv_tick_set_cb([]() -> uint32_t { return fakeMs; });
   lv_display_t *d = lv_display_create(W, H);
-  static uint16_t buf[W * H];
+  alignas(LV_DRAW_BUF_ALIGN) static uint16_t buf[W * H];
   lv_display_set_buffers(d, buf, nullptr, sizeof buf, LV_DISPLAY_RENDER_MODE_FULL);
   lv_display_set_flush_cb(d, flush);
+
+  if (argc > 2 && std::string(argv[2]) == "setup") {
+    uiBuildSetup("Kielio-Setup-DEMO","ExamplePass-1234");
+    lv_obj_invalidate(lv_screen_active()); lv_refr_now(nullptr);
+    savePpm((std::string(out)+"/preview_setup.ppm").c_str());
+    return 0;
+  }
 
   uiBuild();
   lv_indev_t *indev = lv_indev_create();
@@ -347,6 +359,13 @@ int main(int argc, char **argv) {
   }
   linkState = LINK_OK; uiRefresh();
   assert(findText(lv_screen_active(), LV_SYMBOL_WIFI " Signal K " SK_TLS_STATUS));
+  touch(indev,770,463,true); touch(indev,770,463,false);
+  assert(findText(lv_screen_active(), "Kielio einrichten?"));
+  render();
+  lv_area_t confirmArea; lv_obj_get_coords(lv_obj_get_parent(findText(lv_screen_active(),"Einrichten")),&confirmArea);
+  int confirmX=(confirmArea.x1+confirmArea.x2)/2,confirmY=(confirmArea.y1+confirmArea.y2)/2;
+  touch(indev,confirmX,confirmY,true); touch(indev,confirmX,confirmY,false);
+  assert(setupRequested);
   lv_mem_monitor_t memory; lv_mem_monitor(&memory);
   printf("LVGL-Speicher: %u Bytes maximal belegt, %u Bytes frei\n", (unsigned)memory.max_used, (unsigned)memory.free_size);
   return 0;

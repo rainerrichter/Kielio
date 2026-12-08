@@ -1,6 +1,9 @@
 #pragma once
-// ================== HIER ANPASSEN ==================
-// WLAN-Zugangsdaten stehen in src/secrets.h (wird nicht ins Repo eingecheckt).
+#ifndef KIELIO_COMPILED_CONFIG
+#define KIELIO_COMPILED_CONFIG 0
+#endif
+// Optional first-boot compile-time defaults; normal setup uses persistent NVS.
+// KIELIO_COMPILED_CONFIG=1 enables ignored secrets.h / signalk_security.h imports.
 
 // IP-Adresse oder Hostname des Signal K Servers (Raspberry Pi)
 // z.B. OpenPlotter-Hotspot: 10.10.10.1

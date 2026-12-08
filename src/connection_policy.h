@@ -7,12 +7,12 @@ namespace kielio {
 enum class ConnectionIssue { None, InvalidHost, MissingCertificate, MissingToken, InvalidToken, PlaintextToken, ClockMissing };
 
 // Check before constructing a network client or attaching any credentials.
-inline ConnectionIssue checkConnection(bool tls, const char *host, const char *ca, const char *token, int64_t now) {
+inline ConnectionIssue checkConnection(bool tls, const char *host, const char *ca, const char *token, int64_t now, bool requireToken = true) {
   if (!host || !*host || strlen(host) > 253 || strpbrk(host, ":/@?#\\ \t\r\n")) return ConnectionIssue::InvalidHost;
   if (!token) token = "";
   if (!tls) return *token ? ConnectionIssue::PlaintextToken : ConnectionIssue::None;
   if (!ca || !strstr(ca, "-----BEGIN CERTIFICATE-----") || !strstr(ca, "-----END CERTIFICATE-----")) return ConnectionIssue::MissingCertificate;
-  if (!*token) return ConnectionIssue::MissingToken;
+  if (!*token && requireToken) return ConnectionIssue::MissingToken;
   if (strlen(token) > 2048) return ConnectionIssue::InvalidToken;
   for (const char *p = token; *p; ++p) {
     bool allowed = (*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||

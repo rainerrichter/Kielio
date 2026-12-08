@@ -55,11 +55,30 @@ Tidenmodell → signalk-tides ┼─► Signal K Server (Raspberry Pi, TLS-Port 
 
 1. VS Code + Erweiterung **PlatformIO IDE** installieren (wird beim Öffnen vorgeschlagen).
 2. Diesen Ordner öffnen (*Datei → Ordner öffnen*).
-3. `src/secrets.example.h` nach `src/secrets.h` kopieren, WLAN-Name und Passwort eintragen.
-4. `src/signalk_security.example.h` nach `src/signalk_security.h` kopieren und
-   Server-CA-Zertifikat sowie Geräte-Lesetoken eintragen. In `src/config.h` Host,
-   Port (TLS standardmäßig `3443`) und erreichbaren NTP-Zeitserver anpassen.
-5. Display per USB-C anschließen → PlatformIO-Leiste unten: **Upload** (→), dann **Serial Monitor**.
+3. Display per USB-C anschließen und den Standard-Build aufspielen:
+
+   ```sh
+   pio run -e ws43b -t upload
+   ```
+
+4. Beim ersten Start zeigt Kielio ein eigenes Setup-WLAN mit QR-Code und Passwort.
+   Mit dem Smartphone verbinden und **http://192.168.4.1** öffnen.
+5. Bord-WLAN, Signal-K-Host, HTTPS-Port und öffentliches CA-Zertifikat eintragen.
+   Für Betrieb ohne Internet einen erreichbaren lokalen NTP-Server einstellen.
+   Nach dem Speichern startet das Display neu und stellt selbst die Geräteanfrage.
+6. Am Signal-K-Server **Geräteanfragen erlauben** und die Anfrage „Kielio“ mit
+   **readonly / Leserechten** genehmigen. Für ein festes Display die Gültigkeit
+   **NEVER / nie** wählen. Dann entfällt die monatliche Token-Erneuerung;
+   der Gerätezugang bleibt am Server jederzeit widerrufbar.
+
+WLAN, Server, CA, Geräte-ID und Token bleiben bei normalen Firmwareupdates und
+Neustarts erhalten. Die Standard-Firmware enthält keine persönlichen Zugangsdaten.
+Spätere Änderungen sind über das Zahnrad unten rechts erreichbar.
+Die Einrichtung startet das Display in einen getrennten Setup-Modus neu;
+im normalen Bordbetrieb läuft kein Konfigurations-Webserver.
+[Ausführliche Anleitung und Grenzen](docs/secure_connection.md).
+
+![Einrichtung auf dem Display mit Beispielzugangsdaten](docs/preview_setup.png)
 
 Beim ersten Build lädt PlatformIO das ESP32-Paket (arduino-esp32 3.1.3) und die
 Bibliotheken LVGL 9.5, ArduinoJson und WebSockets automatisch herunter (mehrere hundert MB).
@@ -71,6 +90,7 @@ Bibliotheken LVGL 9.5, ArduinoJson und WebSockets automatisch herunter (mehrere 
 - **Kurz tippen:** Tag ↔ Nacht (Rotlicht)
 - **Lange drücken:** Beleuchtung aus; kurz tippen schaltet wieder ein
   (die Beleuchtung ist bei diesem Board nur ein/aus schaltbar, nicht dimmbar)
+- **Zahnrad unten rechts:** Einrichtung nach Bestätigung öffnen (Neustart).
 - Werte, die länger als 15 s nicht kamen, werden ausgegraut (Tidenwerte ausgenommen).
 
 Die Batterieseite erkennt die ersten drei Batterieinstanzen aus Signal K automatisch.
@@ -168,8 +188,11 @@ Die Tankseite erhält einen Dieseltank (150 l, etwa 71 %), einen Frischwassertan
 Für die Übersicht liefert die Demo zusätzlich Fahrt durchs Wasser sowie passenden
 wahren Wind über Wasser. Nur im Demo-Skript wird dafür ein synthetisches
 Winddreieck ohne Abdrift berechnet; der Display-Client empfängt reguläre Signal-K-Werte.
-Der normale Build `pio run -e ws43b -t upload` verwendet die Serveradresse aus
-`src/config.h` (standardmäßig `10.10.10.1:3443`, TLS und Token erforderlich).
+Der normale Build `pio run -e ws43b -t upload` verwendet die gespeicherte
+Konfiguration; ohne Einrichtung startet er das Setup-WLAN. Compile-Zugangsdaten
+werden nur mit `KIELIO_COMPILED_CONFIG=1` beim ersten Start importiert (Demo-/
+Entwickleroption). Bereits gespeicherte Einstellungen haben Vorrang. Ein Wechsel
+zum Legacy-Demo-Build überschreibt keine vorhandene TLS-Konfiguration.
 
 ## Aufbau
 
@@ -179,7 +202,10 @@ Der normale Build `pio run -e ws43b -t upload` verwendet die Serveradresse aus
 | `src/signalk.cpp` | Signal K Pfade → Daten, ISO-Zeiten, Einheiten |
 | `src/ui.cpp` | Oberfläche (LVGL 9) |
 | `src/config.h` | IP, Port, Zeitzone, Zeiten |
-| `src/secrets.h` | WLAN-Zugang (nicht im Repository) |
+| `src/device_settings.*` | Validierung und persistente Gerätekonfiguration im NVS |
+| `src/setup_portal.*`, `include/setup_page.h` | Getrenntes Setup-WLAN und Smartphone-Formular |
+| `src/device_enrollment.*` | HTTPS-Geräteanfrage und Freigabeabfrage |
+| `src/secrets.h` | Optionale Compile-Zugangsdaten (nicht im Repository) |
 | `src/signalk_security.h` | CA-Zertifikat und Geräte-Token (nicht im Repository) |
 | `src/connection_policy.h` | Sperren für fehlende TLS-Konfiguration, Uhrzeit und Token über HTTP |
 | `include/lv_conf.h` | LVGL-Konfiguration (Schriftgrößen 20/32/48 aktiv) |
@@ -218,7 +244,8 @@ mit eigener kleiner Sicherung.
 Kielio liest Daten aus Signal K und sendet keine Steuerbefehle an Motoren oder
 Batteriesysteme. Standardmäßig verwendet die Verbindung **HTTPS/WSS mit
 Serverzertifikatsprüfung und Geräte-Token im Authorization-Header**. Fehlende
-CA, fehlender Token oder eine nicht gesetzte Uhrzeit sperren den Verbindungsaufbau.
+CA oder eine nicht gesetzte Uhrzeit sperren TLS; ohne Token ist ausschließlich
+die Geräteanmeldung möglich, kein Messdatenabruf.
 Es gibt keinen automatischen Rückfall auf HTTP und keinen Modus ohne
 Zertifikatsprüfung. Ein Token wird im expliziten HTTP-Legacymodus nicht gesendet.
 
@@ -248,7 +275,9 @@ Hinweise zum vertraulichen Melden von Sicherheitsproblemen: [SECURITY.md](SECURI
 | `Signal K ?` | falscher Host/Port, Server oder Datenstrom nicht erreichbar |
 | `Konfig pruefen` | CA/Token/Host fehlen oder sind ungültig; auch ein Token im HTTP-Modus wird gesperrt |
 | `Uhrzeit fehlt` | NTP noch nicht erreichbar; TLS wartet auf eine gesetzte Uhrzeit |
-| `Zugriff abgelehnt` | Token ungültig, abgelaufen, widerrufen oder ohne passende Leserechte |
+| `Zugriff abgelehnt` | Token ungültig, abgelaufen, widerrufen oder ohne passende Leserechte; über Zahnrad neu anfordern |
+| `Freigabe am Server` | Geräteanfrage am Signal-K-Server mit Leserechten und NEVER genehmigen |
+| `Freigabe pruefen` | Anfrage abgelehnt oder verloren; über Setup ausdrücklich neu anfordern |
 | `TLS/Server ?` | TLS-Aufbau fehlgeschlagen: Zertifikat, Hostname, Uhrzeit, Erreichbarkeit oder Port prüfen |
 | `Signal K TLS` | verschlüsselte Verbindung nach erfolgreicher HTTPS-Abfrage und WSS-Aufbau |
 | `Datenabgleich` | kurze REST-Aktualisierung vor dem erneuten Aufbau des Datenstroms |
@@ -283,8 +312,13 @@ Erledigte Grundlagen und nächste Schritte:
    CA-/Hostnamenprüfung, Uhrzeitsperre und Anleitung für lokale CA und Bord-NTP.
 3. [x] **Geräteauthentifizierung ergänzen:** Geräte-Token für beide Verbindungen,
    lokale TLS-Demo mit ausschließlich Leserechten und Negativtests.
-   Automatische Geräteanmeldung und Token-Erneuerung bleiben weitere Ausbauschritte.
-4. [ ] **Bordbetrieb absichern:** autonomen Kaltstart ohne Rechner, längeren
+   Einrichtung per Smartphone/Setup-WLAN, automatische Geräteanfrage und
+   persistente Konfiguration sind umgesetzt. Eine widerrufbare `NEVER`-Freigabe
+   vermeidet den monatlichen Tokenwechsel. Befristete/widerrufene Tokens werden
+   über Setup neu angefordert und am Server erneut genehmigt.
+4. [ ] **Zertifikatsbetrieb vereinfachen:** Erneuerung des Serverzertifikats und
+   rechtzeitige Hinweise auf dessen Ablauf erarbeiten.
+5. [ ] **Bordbetrieb absichern:** autonomen Kaltstart ohne Rechner, längeren
    Dauerlauf, WLAN-Ausfall und Wiederverbindung sowie TLS-Speicherbedarf und
    Zertifikatsfehler auf dem Display testen. Anschließend die echten Batterie-,
    Motor- und Navigationsdaten am Bootsserver prüfen und das gelegentliche
@@ -294,7 +328,7 @@ Erledigte Grundlagen und nächste Schritte:
 
 Build- und Testanleitung: [CONTRIBUTING.md](CONTRIBUTING.md).
 Die GitHub-Prüfung baut alle drei Firmware-Varianten und führt Verbindungs-Policy-,
-Vorschau-/Parser-/Touchtests aus.
+Konfigurations-/Freigabe- und Vorschau-/Parser-/Touchtests aus.
 Probleme bitte mit Boardversion, Firmwarestand, Serverversion und nachvollziehbaren
 Schritten melden. Zugangsdaten und ungefilterte Backups nicht anhängen.
 

@@ -21,8 +21,14 @@
 #include "esp_lv_adapter_arduino.h"
 #include "esp_rgb_panel_override.h"
 #include "config.h"
+#if KIELIO_COMPILED_CONFIG && __has_include("secrets.h")
 #include "secrets.h"
-#if __has_include("signalk_security.h")
+#endif
+#ifndef WIFI_SSID
+#define WIFI_SSID ""
+#define WIFI_PASSWORD ""
+#endif
+#if KIELIO_COMPILED_CONFIG && __has_include("signalk_security.h")
 #include "signalk_security.h"
 #endif
 #ifndef SK_AUTH_TOKEN
@@ -32,6 +38,11 @@
 #define SK_CA_CERT ""
 #endif
 #include "connection_policy.h"
+#include "device_settings.h"
+#include "device_enrollment.h"
+#include "setup_portal.h"
+#include <esp_system.h>
+#include <bootloader_random.h>
 #include "data.h"
 #include "signalk.h"
 #include "ui.h"
@@ -44,6 +55,12 @@ using namespace esp_panel::board;
 
 BoatData data;
 volatile LinkState linkState = LINK_NO_WIFI;
+bool signalKTls = SK_USE_TLS;
+static kielio::DeviceSettings settings;
+static bool setupMode = false;
+static volatile bool setupRequested = false, restartRequested = false;
+RTC_NOINIT_ATTR static uint32_t setupBootMagic[2];
+static constexpr uint32_t SETUP_MAGIC = 0x4B49454C;
 
 static Board *board = nullptr;
 static WebSocketsClient ws;
@@ -56,6 +73,23 @@ static bool tlsFailed = false;
 static String authorization;
 
 static void halt(const char *msg) { Serial.println(msg); while (true) delay(1000); }
+
+void uiRequestSetup() { setupRequested = true; }
+void uiRequestRestart() { restartRequested = true; }
+static void restartDevice(bool intoSetup = false) {
+  setupBootMagic[0] = intoSetup ? SETUP_MAGIC : 0;
+  setupBootMagic[1] = intoSetup ? ~SETUP_MAGIC : 0;
+  ESP.restart();
+}
+static void saveAndRestart() {
+  if (wsStarted) ws.disconnect();
+  if (setupMode) setupPortalStop();
+  uiSetBacklight(false);
+  if (esp_lv_adapter_shutdown_for_flash() != ESP_OK) halt("Display konnte vor Speichern nicht gestoppt werden");
+  bool ok = kielio::storeSettings(settings);
+  Serial.println(ok ? "Kielio: Einstellungen sicher gespeichert, Neustart" : "Kielio: Speichern fehlgeschlagen; bisherige Einstellungen bleiben erhalten");
+  restartDevice(!ok);
+}
 
 void uiSetBacklight(bool on) {
   if (board && board->getBacklight()) { if (on) board->getBacklight()->on(); else board->getBacklight()->off(); }
@@ -82,7 +116,7 @@ static void onWsEvent(WStype_t type, uint8_t *payload, size_t len) {
     case WStype_CONNECTED:
       wsConnected = true;
       ws.setReconnectInterval(5000);
-      Serial.printf("Signal K verbunden (%s), freier Heap %u Bytes\n", SK_USE_TLS ? "TLS, Token" : "HTTP, anonym", ESP.getFreeHeap());
+      Serial.printf("Signal K verbunden (%s), freier Heap %u Bytes\n", settings.tls ? "TLS, Token" : "HTTP, anonym", ESP.getFreeHeap());
       sendSubscription();
       break;
     case WStype_DISCONNECTED:
@@ -102,19 +136,15 @@ static void onWsEvent(WStype_t type, uint8_t *payload, size_t len) {
 // Tidendaten aendern sich selten: beim Verbinden und periodisch per REST holen
 static int pollTide() {
   HTTPClient http;
-#if SK_USE_TLS
-  KielioSecureClient client;
-  client.setCACert(SK_CA_CERT);
-  client.setHandshakeTimeout(5);
-#else
-  NetworkClient client;
-#endif
-  String url = String(SK_USE_TLS ? "https://" : "http://") + SK_HOST + ":" + SK_PORT + "/signalk/v1/api/vessels/self/environment/tide";
+  std::unique_ptr<NetworkClient> client;
+  if (settings.tls) { auto secure = new KielioSecureClient(); secure->setCACert(settings.ca.c_str()); client.reset(secure); }
+  else client.reset(new NetworkClient());
+  String url = String(settings.tls ? "https://" : "http://") + settings.host.c_str() + ":" + settings.port + "/signalk/v1/api/vessels/self/environment/tide";
   http.setConnectTimeout(5000);
   http.setTimeout(3000);
   http.setReuse(false);
   http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
-  if (!http.begin(client, url)) return -1;
+  if (!http.begin(*client, url)) return -1;
   if (authorization.length()) http.addHeader("Authorization", authorization);
   int code = http.GET();
   if (code == 200) {
@@ -125,24 +155,19 @@ static int pollTide() {
     }
   } else {
     Serial.printf("Tide REST: HTTP %d%s\n", code, (code == 401 || code == 403) ? " (Token/Rechte pruefen)" : "");
-#if SK_USE_TLS
-    if (code < 0) {
-      char error[128] = {}; int tlsCode = client.lastError(error, sizeof error);
+    if (settings.tls && code < 0) {
+      char error[128] = {}; int tlsCode = static_cast<KielioSecureClient *>(client.get())->lastError(error, sizeof error);
       Serial.printf("TLS-Verbindung fehlgeschlagen: %d %s\n", tlsCode, error);
     }
-#endif
   }
   http.end();
-  client.stop();
+  client->stop();
   return code;
 }
 
 static void startWebSocket() {
-#if SK_USE_TLS
-  ws.beginSslWithCA(SK_HOST, SK_PORT, "/signalk/v1/stream?subscribe=none", SK_CA_CERT);
-#else
-  ws.begin(SK_HOST, SK_PORT, "/signalk/v1/stream?subscribe=none");
-#endif
+  if (settings.tls) ws.beginSslWithCA(settings.host.c_str(), settings.port, "/signalk/v1/stream?subscribe=none", settings.ca.c_str());
+  else ws.begin(settings.host.c_str(), settings.port, "/signalk/v1/stream?subscribe=none");
   if (authorization.length()) ws.setAuthorization(authorization.c_str());
   ws.onEvent(onWsEvent);
   ws.setReconnectInterval(500);
@@ -154,15 +179,37 @@ static void startWebSocket() {
 void setup() {
   Serial.begin(115200);
   Serial.println("Kielio Start");
+  bool stored = kielio::loadSettings(settings);
+  if (!stored) {
+    // Before Wi-Fi/ADC init, explicitly enable hardware entropy for setup credentials.
+    bootloader_random_enable();
+    kielio::ensureDeviceIdentity(settings);
+    bootloader_random_disable();
+#if KIELIO_COMPILED_CONFIG
+    auto defaults = settings;
+    defaults.ssid = WIFI_SSID; defaults.password = WIFI_PASSWORD; defaults.host = SK_HOST;
+    defaults.ca = SK_CA_CERT; defaults.token = SK_AUTH_TOKEN; defaults.port = SK_PORT; defaults.tls = SK_USE_TLS;
+    defaults.ntp = SK_NTP_SERVER; defaults.ntpFallback = SK_NTP_FALLBACK;
+    if (defaults.ssid.compare(0,5,"YOUR_") && !kielio::validateSettings(defaults)) settings = std::move(defaults);
+#endif
+    if (!kielio::storeSettings(settings)) halt("Ersteinstellungen konnten nicht gespeichert werden");
+  }
+  setupMode = (esp_reset_reason() == ESP_RST_SW && setupBootMagic[0] == SETUP_MAGIC && setupBootMagic[1] == ~SETUP_MAGIC) ||
+              kielio::validateSettings(settings) != nullptr || (SK_USE_TLS && !settings.tls);
+  setupBootMagic[0] = setupBootMagic[1] = 0;
+  signalKTls = settings.tls;
+  Serial.printf("Kielio: Einstellungen %s, Modus %s\n", stored ? "aus NVS" : "neu angelegt", setupMode ? "Einrichtung" : "Bordbetrieb");
+  Serial.printf("Kielio Geraet: %s\n",settings.clientId.c_str());
 
   // WLAN vor dem RGB-LCD starten: die PHY-Kalibrierung kann NVS schreiben.
   // Bei abgeschaltetem Flash/PSRAM-Cache kann der RGB-Bounce-Buffer nicht lesen.
   // Zugangsdaten bleiben im RAM, damit auch Reconnects kein NVS schreiben.
   WiFi.persistent(false);
-  WiFi.mode(WIFI_STA);
+  WiFi.mode(setupMode ? WIFI_AP : WIFI_STA);
   WiFi.setSleep(false);
   WiFi.setAutoReconnect(true);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  if (setupMode) setupPortalBegin(settings);
+  else WiFi.begin(settings.ssid.c_str(), settings.password.c_str());
 
   board = new Board();
   if (!board || !board->init()) halt("Board init fehlgeschlagen");
@@ -199,17 +246,36 @@ void setup() {
   ESP_ERROR_CHECK(esp_lv_adapter_start());
 
   ESP_ERROR_CHECK(esp_lv_adapter_lock(-1));
-  uiBuild();
+  if (setupMode) uiBuildSetup(setupPortalSsid(), settings.setupPassword.c_str());
+  else uiBuild();
   esp_lv_adapter_unlock();
   Serial.println("Oberflaeche bereit (800x480)");
   Serial.printf("RGB: Wiederherstellung nur bei Bedarf, DMA-Startresets %u\n", bord_rgb_dma_reset_count());
 
-  configTzTime(TZ_STRING, SK_NTP_SERVER, SK_NTP_FALLBACK);
-  if (*SK_AUTH_TOKEN) authorization = String("Bearer ") + SK_AUTH_TOKEN;
-  Serial.printf("Signal K: %s://%s:%u, Token %s\n", SK_USE_TLS ? "https/wss" : "http/ws", SK_HOST, (unsigned)SK_PORT, *SK_AUTH_TOKEN ? "konfiguriert" : "fehlt");
+  if (!setupMode) {
+    configTzTime(TZ_STRING, settings.ntp.empty() ? settings.host.c_str() : settings.ntp.c_str(), settings.ntpFallback.c_str());
+    if (!settings.token.empty()) authorization = String("Bearer ") + settings.token.c_str();
+    Serial.printf("Signal K: %s://%s:%u, Token %s\n", settings.tls ? "https/wss" : "http/ws", settings.host.c_str(), (unsigned)settings.port, settings.token.empty() ? "fehlt" : "gespeichert");
+  }
 }
 
 void loop() {
+  if (setupRequested) restartDevice(true);
+  if (restartRequested) restartDevice();
+  static String serialCommand;
+  while (Serial.available()) {
+    char ch = Serial.read();
+    if (ch == '\n') {
+      serialCommand.trim();
+      if (serialCommand == "setup") restartDevice(true);
+      if (serialCommand == "reboot") restartDevice();
+      if (serialCommand == "pair" && !setupMode) {
+        settings.token.clear(); settings.pendingPath.clear(); settings.enrollment = kielio::Enrollment::Requested; saveAndRestart();
+      }
+      serialCommand = "";
+    } else if (serialCommand.length() < 24) serialCommand += ch;
+  }
+  if (setupMode) { if (setupPortalLoop()) saveAndRestart(); delay(5); return; }
   static int lastWifiStatus = -1;
   static uint32_t lastWifiRetry = 0;
   static uint32_t lastRgbCheck = 0;
@@ -237,7 +303,20 @@ void loop() {
   }
   if (wifiStatus == WL_CONNECTED) {
     lastWifiRetry = millis();
-    auto issue = kielio::checkConnection(SK_USE_TLS, SK_HOST, SK_CA_CERT, SK_AUTH_TOKEN, time(nullptr));
+    if (settings.enrollment == kielio::Enrollment::Requested || settings.enrollment == kielio::Enrollment::Pending) {
+      static uint32_t lastEnrollmentAttempt = 0;
+      static uint32_t enrollmentInterval = 0;
+      if (millis() - lastEnrollmentAttempt >= enrollmentInterval) {
+        lastEnrollmentAttempt = millis();
+        auto result = runDeviceEnrollment(settings);
+        if (result == EnrollmentResult::Changed || result == EnrollmentResult::Denied) saveAndRestart();
+        enrollmentInterval = (result == EnrollmentResult::Waiting) ? 3000 : 15000;
+        linkState = result == EnrollmentResult::ClockMissing ? LINK_WAIT_TIME : (result == EnrollmentResult::TrustError ? LINK_TLS_ERROR : LINK_PAIRING);
+      }
+      delay(5); return;
+    }
+    if (settings.enrollment == kielio::Enrollment::Denied) { linkState = LINK_PAIR_DENIED; delay(5); return; }
+    auto issue = kielio::checkConnection(settings.tls, settings.host.c_str(), settings.ca.c_str(), settings.token.c_str(), time(nullptr));
     if (issue != kielio::ConnectionIssue::None) {
       if (wsStarted && wsConnected) ws.disconnect();
       linkState = issue == kielio::ConnectionIssue::ClockMissing ? LINK_WAIT_TIME : LINK_SECURITY_CONFIG;
@@ -257,7 +336,7 @@ void loop() {
         tidePollDue = false; lastTidePoll = millis();
         int code = pollTide();
         authFailed = code == 401 || code == 403;
-        tlsFailed = SK_USE_TLS && code < 0;
+        tlsFailed = settings.tls && code < 0;
         ws.setReconnectInterval(500);
       }
       if (!authFailed && !tlsFailed) ws.loop();

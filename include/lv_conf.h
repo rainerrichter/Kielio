@@ -518,8 +518,8 @@
     #define LV_ASSERT_HANDLER_INCLUDE <stdint.h>
     #define LV_ASSERT_HANDLER while(1);     /**< Halt by default */
 #else
-    #define LV_ASSERT_HANDLER_INCLUDE <stdlib.h>
-    #define LV_ASSERT_HANDLER abort();      /**< Fail desktop checks instead of hanging */
+    #define LV_ASSERT_HANDLER_INCLUDE "desktop_assert.h"
+    #define LV_ASSERT_HANDLER kielio_desktop_assert(__FILE__, __LINE__);
 #endif
 
 /*-------------
@@ -1024,7 +1024,7 @@
 #define LV_USE_RLE 0
 
 /** QR code library */
-#define LV_USE_QRCODE 0
+#define LV_USE_QRCODE 1
 
 /** Barcode code library */
 #define LV_USE_BARCODE 0

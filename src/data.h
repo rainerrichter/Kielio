@@ -53,5 +53,6 @@ struct BoatData {
 extern BoatData data;
 
 // Verbindungsstatus fuer die Kopfzeile
-enum LinkState { LINK_NO_WIFI = 0, LINK_NO_SIGNALK, LINK_OK, LINK_SECURITY_CONFIG, LINK_WAIT_TIME, LINK_AUTH_FAILED, LINK_TLS_ERROR, LINK_SYNCING };
+enum LinkState { LINK_NO_WIFI = 0, LINK_NO_SIGNALK, LINK_OK, LINK_SECURITY_CONFIG, LINK_WAIT_TIME, LINK_AUTH_FAILED, LINK_TLS_ERROR, LINK_SYNCING, LINK_PAIRING, LINK_PAIR_DENIED };
 extern volatile LinkState linkState;
+extern bool signalKTls;

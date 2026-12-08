@@ -6,18 +6,19 @@ Issues, tested fixes and hardware reports are welcome.
 ## Local setup
 
 1. Install PlatformIO Core 6.2.0 and a C/C++ compiler (for desktop tests).
-2. Copy `src/secrets.example.h` to `src/secrets.h` and enter Wi-Fi credentials.
-   For TLS operation, copy `src/signalk_security.example.h` to ignored
-   `src/signalk_security.h` and configure the public CA certificate and a readonly
-   device token. Neither personal firmware nor tokens belong in Git.
-3. Set the onboard Signal K host in `src/config.h`. For a demo computer, copy
-   `platformio.local.example.ini` to ignored `platformio.local.ini` and set its IP.
+2. The standard build needs no secrets files. Flash it and configure through the
+   isolated setup AP. Normal firmware updates retain NVS settings.
+3. For optional compile-time import on an unconfigured device, set
+   `KIELIO_COMPILED_CONFIG=1`, use ignored `src/secrets.h` and
+   `src/signalk_security.h`, and configure `src/config.h` / local PlatformIO flags.
+   Do not publish credential-bearing builds. Stored NVS settings take precedence.
 4. Build and verify:
 
 ```sh
 pio run -e ws43b -e ws43b-demo -e ws43b-demo-tls
 python3 tools/check_rgb_driver.py
 python3 tools/check_connection_policy.py
+python3 tools/check_device_settings.py
 ./preview/build.sh
 ```
 
@@ -26,7 +27,7 @@ checks, then generates images under `docs/`. It uses the PlatformIO dependencies
 when available and requires only Python's standard library for PNG generation.
 Hardware tests still require a physical board.
 Real HTTPS/WSS negative tests against the separate TLS demo:
-`node tools/check_tls_demo.cjs` (Node >= 22 and OpenSSL required; see
+`node tools/check_tls_demo.cjs` and `node tools/check_onboarding_demo.cjs` (Node >= 22 and OpenSSL required; see
 `docs/secure_connection.md`). These tests must never target a real boat server.
 
 ## Architecture and hardware constraints
@@ -41,6 +42,10 @@ Real HTTPS/WSS negative tests against the separate TLS demo:
   degree/symbol glyphs.
 - Start Wi-Fi before the RGB LCD. Keep `WiFi.persistent(false)` to avoid Wi-Fi
   configuration writes while the LCD is running.
+- Persist settings only before LCD startup or through the safe shutdown/reboot
+  path. Flash writes while RGB bounce DMA is active can disable the cache needed
+  by the RGB interrupt and crash the device. Stop LCD/VSYNC before deleting the
+  LVGL task, then write one bounded NVS blob and reboot. Never save in UI callbacks.
 - Keep CA verification enabled on both clients. Never add `setInsecure()`, URL
   tokens, automatic plaintext fallback or credential-bearing redirects. Check
   `connection_policy.h` before any network client is started.
