@@ -66,10 +66,24 @@ Tidenmodell → signalk-tides ┼─► Signal K Server (Raspberry Pi, TLS-Port 
 5. Bord-WLAN, Signal-K-Host, HTTPS-Port und öffentliches CA-Zertifikat eintragen.
    Für Betrieb ohne Internet einen erreichbaren lokalen NTP-Server einstellen.
    Nach dem Speichern startet das Display neu und stellt selbst die Geräteanfrage.
-6. Am Signal-K-Server **Geräteanfragen erlauben** und die Anfrage „Kielio“ mit
-   **readonly / Leserechten** genehmigen. Für ein festes Display die Gültigkeit
-   **NEVER / nie** wählen. Dann entfällt die monatliche Token-Erneuerung;
-   der Gerätezugang bleibt am Server jederzeit widerrufbar.
+6. Das Smartphone wieder mit dem **Bord-WLAN** verbinden, den Signal-K-Adminbereich
+   öffnen und als Administrator anmelden. Unter **Security → Settings** muss
+   **Allow New Device Registration** eingeschaltet sein.
+7. Unter **Security → Access Requests** die Anfrage **Kielio - Borddisplay**
+   anklicken. Die **Client ID** kann mit der Geräte-ID auf der Kielio-Einrichtungsseite
+   verglichen werden.
+8. **Permissions: Read Only** und **Authentication Timeout: NEVER** einstellen,
+   dann **Approve** anklicken. Damit erhält das Display dauerhaft ausschließlich
+   Leserechte; der Token hat kein Ablaufdatum.
+9. Kielio übernimmt und speichert den Token automatisch und startet nochmals neu.
+   Danach zeigt die Kopfzeile **Signal K TLS** und die Messwerte erscheinen.
+   Ein manuelles Kopieren des Tokens ist nicht nötig; Administrator-Zugangsdaten
+   werden nur im Signal-K-Adminbereich eingegeben.
+
+Nach der Freigabe steht das Display unter **Security → Devices**. Dort lässt sich
+sein Zugang jederzeit widerrufen. Falls keine Anfrage erscheint, zuerst
+**Allow New Device Registration**, die WLAN-Verbindung und den Status auf dem
+Display prüfen. Die englischen Feldnamen beziehen sich auf den Signal-K-Adminbereich.
 
 WLAN, Server, CA, Geräte-ID und Token bleiben bei normalen Firmwareupdates und
 Neustarts erhalten. Die Standard-Firmware enthält keine persönlichen Zugangsdaten.
@@ -323,6 +337,17 @@ Erledigte Grundlagen und nächste Schritte:
    Zertifikatsfehler auf dem Display testen. Anschließend die echten Batterie-,
    Motor- und Navigationsdaten am Bootsserver prüfen und das gelegentliche
    Zeilenzucken im Dauerlauf beobachten.
+6. [ ] **NMEA 2000 als alternative Datenquelle ergänzen:** Im Setup zwischen
+   Signal K über WLAN und direktem N2K-Empfang über die vorhandene CAN-Schnittstelle
+   des Waveshare 4.3B wählen. Zunächst einen rein mithörenden Modus vorsehen,
+   der ohne WLAN und Signal-K-Server arbeitet und dieselbe Oberfläche versorgt.
+   Navigations-, Batterie-, Motor- und Tankdaten einschließlich Instanzzuordnung,
+   Einheiten, ungültiger und veralteter Werte abbilden; Verbindungsstatus anpassen.
+   Anschluss, Terminierung und Stromversorgung dokumentieren und Empfang sowie
+   Wiederanlauf am echten N2K-Netz prüfen. Zusätzliche Serverwerte wie die bisherige
+   Tidenvorhersage sind im reinen N2K-Betrieb nicht automatisch verfügbar.
+   Gemeinsame Ansätze mit [NauticPinnace](https://github.com/Ranman86/NauticPinnace)
+   prüfen.
 
 ## Entwicklung und Beiträge
 
