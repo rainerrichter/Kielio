@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0
- * Adapted from the Waveshare/Espressif LVGL adapter example.
+ * Adapted from the Waveshare LVGL adapter example:
+ * https://github.com/waveshareteam/ESP32-S3-Touch-LCD-4.3B
+ * examples/Arduino/examples/10_lvgl_v9_demo (Apache-2.0; the original file has no copyright line).
  * Modified for Kielio: LVGL 9 direct buffers, synchronization and touch input.
  */
 #include "esp_lv_adapter_arduino.h"

@@ -8,16 +8,27 @@ Bundled components:
 - ESP32_Display_Panel 1.0.0, Espressif Systems: Apache-2.0.
   https://github.com/esp-arduino-libs/ESP32_Display_Panel
   License: lib/ESP32_Display_Panel/license.txt
+  Exception: src/drivers/touch/port/esp_lcd_touch_xpt2046.c and .h are
+  Copyright 2022 atanisoft (github.com/atanisoft), MIT.
+  License: LICENSES/XPT2046-MIT.txt (not compiled into the Kielio firmware)
+  CC0-1.0 files: template_files/lvgl_v8_port.cpp and lvgl_v8_port.h.
+  template_files/lv_conf.h is an LVGL 8.4 configuration template (MIT, see
+  LICENSES/LVGL-MIT.txt) and carries no license header of its own.
 - ESP32_IO_Expander 1.0.1, Espressif Systems: Apache-2.0.
   https://github.com/esp-arduino-libs/ESP32_IO_Expander
   License: lib/ESP32_IO_Expander/license.txt
 - esp-lib-utils 0.1.2, Espressif Systems: Apache-2.0.
   https://github.com/esp-arduino-libs/esp-lib-utils
   License: lib/esp-lib-utils/license.txt
+  CC0-1.0 files: test_apps/main/test_on_c.c and test_on_cpp.cpp.
 - ESP-IDF RGB driver, Espressif Systems, commit 489d7a2b3a: Apache-2.0.
   Source, checksums and license: lib/esp_lcd_rgb_override/
 - Waveshare/Espressif board configuration and adapted LVGL glue: Apache-2.0.
   Local adaptations are identified in the corresponding file headers.
+  src/esp_lv_adapter_arduino.* is based on the Waveshare example
+  https://github.com/waveshareteam/ESP32-S3-Touch-LCD-4.3B,
+  examples/Arduino/examples/10_lvgl_v9_demo (Apache-2.0). The original
+  files carry no copyright line.
 - LVGL configuration template: MIT, copyright 2025 LVGL Kft.
   License: LICENSES/LVGL-MIT.txt
 
@@ -26,6 +37,21 @@ LVGL (MIT), ArduinoJson (MIT), arduinoWebSockets (LGPL-2.1), and the
 Arduino-ESP32 framework (LGPL-2.1-or-later with its separately licensed SDK
 components). Their upstream licenses and notices apply to those components.
 Review them when redistributing firmware binaries.
+
+LVGL 9.5.0 parts compiled into the Kielio firmware with the settings in
+include/lv_conf.h, with copies of their licenses under LICENSES/:
+- Montserrat font (lv_font_montserrat_14/20/32/48), Copyright 2011 The
+  Montserrat Project Authors: SIL OFL 1.1.
+  License: LICENSES/Montserrat-OFL-1.1.txt
+- Font Awesome 5 Free symbol glyphs (LV_SYMBOL_*), Copyright 2022 Fonticons,
+  Inc., Reserved Font Name "Font Awesome": SIL OFL 1.1 for the font files.
+  License: LICENSES/FontAwesome5-Free.txt
+- QR Code generator (LV_USE_QRCODE), Copyright Project Nayuki: MIT.
+  License: LICENSES/qrcodegen-MIT.txt
+- TLSF memory allocator (LV_USE_STDLIB_MALLOC builtin), Copyright 2006-2016
+  Matthew Conte: BSD-3-Clause. License: LICENSES/TLSF-BSD-3-Clause.txt
+- printf implementation (LV_USE_STDLIB_SPRINTF builtin), Copyright 2014
+  Marco Paland: MIT. License: LICENSES/printf-MIT.txt
 
 Kielio is an independent project. Signal K, Waveshare and Espressif names
 identify compatible protocols, hardware and upstream components.
