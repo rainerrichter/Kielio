@@ -11,6 +11,29 @@ static kielio::DeviceSettings *settings;
 static String nonce, apSsid;
 static bool saved = false;
 static uint32_t savedAt = 0;
+static bool english = false;  // Language of the current request's error messages.
+// Server messages are German in code (also used for serial logs); translate for the form.
+static const char *localized(const char *message) {
+  static const char *const pairs[][2] = {
+    {"Nur im Setup-WLAN erreichbar", "Only reachable from the setup Wi-Fi"},
+    {"Setup-Anfrage abgewiesen. Seite neu laden.", "Setup request rejected. Reload the page."},
+    {"Anfrage zu gross", "Request too large"},
+    {"Einstellungen ungueltig", "Invalid settings"},
+    {"Einstellungen unvollstaendig", "Incomplete settings"},
+    {"Einstellungen zu gross", "Settings too large"},
+    {"Gueltiges CA-Zertifikat (PEM) erforderlich", "A valid CA certificate (PEM) is required"},
+    {"Nullzeichen in Einstellungen", "Null character in settings"},
+    {"NTP-Host pruefen", "Check the NTP host"},
+    {"Anfragepfad ungueltig", "Invalid request path"},
+    {"Anfragepfad fehlt", "Request path missing"},
+    {"Sprache ungueltig", "Invalid language"},
+    {"WLAN-Name fehlt", "Wi-Fi name missing"},
+    {"WLAN-Passwort zu kurz", "Wi-Fi password too short"},
+    {"Server oder CA pruefen", "Check server or CA"},
+  };
+  if (english) for (const auto &pair : pairs) if (!strcmp(pair[0], message)) return pair[1];
+  return message;
+}
 static bool fromSetupInterface() { return server.client().localIP() == WiFi.softAPIP(); }
 static void noCache() {
   server.sendHeader("Cache-Control", "no-store");
@@ -18,7 +41,7 @@ static void noCache() {
   server.sendHeader("X-Frame-Options", "DENY");
 }
 static void error(int code, const char *message) {
-  noCache(); JsonDocument doc; doc["error"] = message;
+  noCache(); JsonDocument doc; doc["error"] = localized(message);
   String out; serializeJson(doc, out); server.send(code, "application/json", out);
 }
 static bool parseCa(const std::string &pem, String *fingerprint = nullptr) {
@@ -31,7 +54,7 @@ static bool parseCa(const std::string &pem, String *fingerprint = nullptr) {
   mbedtls_x509_crt_free(&ca); return ok;
 }
 void setupPortalBegin(kielio::DeviceSettings &config) {
-  settings = &config;
+  settings = &config; english = config.language == "en";
   uint8_t random[24]; esp_fill_random(random, sizeof random); nonce = "";
   char pair[3]; for (uint8_t byte : random) { snprintf(pair, sizeof pair, "%02x", byte); nonce += pair; }
   apSsid = String("Kielio-Setup-") + config.clientId.substr(30).c_str();
@@ -52,12 +75,13 @@ void setupPortalBegin(kielio::DeviceSettings &config) {
     doc["ssid"] = settings->ssid; doc["host"] = settings->host; doc["port"] = settings->port;
     doc["ca"] = settings->ca; doc["ntp"] = settings->ntp; doc["fallback"] = settings->ntpFallback;
     doc["passwordSet"] = !settings->password.empty(); doc["paired"] = !settings->token.empty();
-    doc["clientId"] = settings->clientId; doc["nonce"] = nonce;
+    doc["clientId"] = settings->clientId; doc["nonce"] = nonce; doc["language"] = settings->language;
     String fingerprint; if (!settings->ca.empty()) parseCa(settings->ca, &fingerprint);
     doc["fingerprint"] = fingerprint;
     String out; serializeJson(doc,out); server.send(200,"application/json",out);
   });
   server.on("/api/config", HTTP_POST, [] {
+    english = settings->language == "en";
     if (!kielio::setupRequestAllowed(fromSetupInterface(), server.header("Origin").c_str(), server.header("X-Kielio-Setup").c_str(), nonce.c_str())) {
       error(403,"Setup-Anfrage abgewiesen. Seite neu laden."); return;
     }
@@ -65,8 +89,10 @@ void setupPortalBegin(kielio::DeviceSettings &config) {
     if (body.length() > kielio::MAX_SETTINGS_BYTES) { error(413,"Anfrage zu gross"); return; }
     JsonDocument doc;
     if (deserializeJson(doc,body) || !doc["port"].is<unsigned>() || doc["port"].as<unsigned>() < 1 || doc["port"].as<unsigned>() > 65535) { error(400,"Einstellungen ungueltig"); return; }
+    if (doc["language"].is<const char *>()) english = doc["language"] == "en";
     for (const char *key : {"ssid","password","host","ca","ntp","fallback"}) if (!doc[key].is<const char *>()) { error(400,"Einstellungen unvollstaendig"); return; }
     auto next = *settings;
+    if (doc["language"].is<const char *>()) next.language = doc["language"].as<std::string>();
     next.ssid = doc["ssid"].as<std::string>(); next.password = doc["password"].as<std::string>();
     if (doc["keepPassword"] == true && next.ssid == settings->ssid && next.password.empty()) next.password = settings->password;
     next.host = doc["host"].as<std::string>(); next.port = doc["port"].as<unsigned>();

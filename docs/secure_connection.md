@@ -53,10 +53,24 @@ von `/signalk/v1/requests/` oder `/signalk/v1/access/requests/` desselben TLS-Ho
 5. **Speichern und verbinden**: Das Setup-WLAN verschwindet, Kielio startet neu
    und stellt über geprüftes HTTPS eine eigene Geräteanfrage mit stabiler UUID.
    Das Smartphone wieder mit dem Bord-WLAN verbinden.
-6. Im Signal-K-Adminbereich die Anfrage **Kielio - Borddisplay** mit **readonly**
-   und **NEVER** genehmigen. Kielio fragt den Status ab, übernimmt den Token und
-   startet für die sichere Speicherung nochmals neu. Danach erscheint
-   **Signal K TLS**. Es werden keine Administrator-Zugangsdaten benötigt.
+6. Den Signal-K-Adminbereich öffnen und als Administrator anmelden. Unter
+   **Security → Settings** muss **Allow New Device Registration** eingeschaltet
+   sein, damit das Display eine Geräteanfrage stellen kann.
+7. **Security → Access Requests** öffnen und die Anfrage **Kielio - Borddisplay**
+   anklicken. Die **Client ID** kann mit der Geräte-ID auf der Kielio-Einrichtungsseite
+   verglichen werden.
+8. **Permissions: Read Only** und **Authentication Timeout: NEVER** einstellen,
+   dann **Approve** anklicken. Die Freigabe gilt damit ohne Token-Ablaufdatum
+   ausschließlich für lesenden Zugriff.
+9. Kielio fragt den Status ab, übernimmt den Token und startet für die sichere
+   Speicherung nochmals neu. Danach erscheint **Signal K TLS**. Der Token muss
+   nicht manuell kopiert werden. Administrator-Zugangsdaten werden nur im
+   Signal-K-Adminbereich eingegeben, nicht auf dem Display.
+
+Nach der Freigabe steht das Display unter **Security → Devices**. Dort lässt sich
+sein Zugang jederzeit widerrufen. Falls keine Anfrage erscheint, zuerst
+**Allow New Device Registration**, die WLAN-Verbindung und den Status auf dem
+Display prüfen. Die englischen Feldnamen beziehen sich auf den Signal-K-Adminbereich.
 
 Die Konfiguration liegt als einzelner, begrenzter NVS-Datensatz im Display.
 Normale Firmwareupdates erhalten WLAN, Host, CA, UUID und Gerätefreigabe;
@@ -208,10 +222,37 @@ bleiben zusätzlich nötig, besonders für Kaltstart, Zeitquelle, Reconnects,
 Speicher und Zertifikatswechsel. Schaltfunktionen sind ein späterer Ausbau und
 benötigen gesonderte, begrenzte Schreibrechte und Sicherheitslogik.
 
-## Lokaler Prüfstand (8. Dezember 2026)
+## Lokaler Prüfstand (9. Dezember 2026)
 
-Alle drei Firmwarevarianten, Verbindungs-Policy, Konfigurationscodec,
-Freigabezustände, RGB-Treiberprüfung und Desktop-Touch-/Parsertests bestehen.
+Erneuter Hardwaretest am **9. Dezember 2026**: Am angeschlossenen Display über
+den seriellen Befehl `pair` eine neue Geräteanfrage ausgelöst. Der lokale
+TLS-Demoserver erhielt die Anfrage mit Leserechten; nach Freigabe mit einer
+Gültigkeit von **einer Stunde** speicherte das Display den Token im NVS und
+verband sich nach seinem automatischen Neustart wieder über TLS. Der Benutzer
+bestätigte `Signal K TLS` und sichtbare, aktualisierte Messwerte am Display.
+Anschließend auf ausdrücklichen Wunsch erneut angemeldet und mit **readonly /
+NEVER** dauerhaft freigegeben. Die gespeicherte Serverfreigabe hat kein
+Token-Ablaufdatum; das Display übernahm den neuen Token ins NVS und verband sich
+nach dem automatischen Neustart erfolgreich über TLS. Die dauerhafte Freigabe
+ersetzt die einstündige Testfreigabe und bleibt am Server widerrufbar.
+Diese ersten Wiederholungen prüften die erneute Geräteanmeldung.
+
+Anschließend wurde am **9. Dezember 2026** der vollständige Erststart mit einem
+echten Smartphone geprüft: Die installierte Standard-Firmware wurde per
+Flash-Abgleich bestätigt und die NVS-Partition nach privater Sicherung
+zurückgesetzt. Das Display startete mit neuer Geräte-ID im Setup-WLAN. Der
+Benutzer trug WLAN, Server, öffentliches CA-Zertifikat und Zeitquelle am
+Smartphone ein und betätigte **Speichern und verbinden**. Die neue Geräteanfrage
+kam am lokalen TLS-Demoserver an und wurde mit **readonly / NEVER** freigegeben.
+Die gespeicherte Serverfreigabe enthält kein Token-Ablaufdatum. Nach Übernahme
+des Tokens ins NVS und automatischem Neustart bestätigte das serielle Protokoll
+die TLS-Verbindung; der Benutzer bestätigte `Signal K TLS` und aktualisierte
+Messwerte auf dem Display. Für die Übernahme des öffentlichen CA-Zertifikats
+wurde vorübergehend eine Hilfsseite im normalen WLAN bereitgestellt.
+
+Bereits am **8. Dezember 2026** bestanden alle drei Firmwarevarianten,
+Verbindungs-Policy, Konfigurationscodec, Freigabezustände, RGB-Treiberprüfung und
+Desktop-Touch-/Parsertests.
 Die Einrichtung ist zusätzlich für Desktop und Smartphone-Breite im Browser
 geprüft. Am angeschlossenen ESP32 wurden Geräteanfrage, Lesefreigabe ohne Ablauf,
 Speichern bei gestopptem RGB-Treiber und anschließender Neustart geprüft.
@@ -220,7 +261,5 @@ Konfiguration weiter. Der Wechsel in den Setup-Modus und zurück hält den
 RGB-Treiber vor dem Reset an. Nach Neustart des Demoservers verbindet sich das Display
 mit derselben Gerätefreigabe erneut.
 
-Die vollständige Eingabe und Speicherung über ein echtes Smartphone im
-Hardware-Setup-WLAN bleibt als zusätzlicher Praxistest offen; die Browserprüfung
-verwendet Beispielwerte. Langzeitbetrieb und Kaltstart ohne Internet am Boot
-bleiben ebenfalls gesonderte Hardwaretests.
+Langzeitbetrieb und Kaltstart ohne Internet am Boot bleiben gesonderte
+Hardwaretests.

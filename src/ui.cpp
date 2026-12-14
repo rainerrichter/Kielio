@@ -16,6 +16,11 @@ struct Theme { uint32_t bg, fg, dim, acc, border; };
 static const Theme DAY   = { 0x000000, 0xE8E8E8, 0x8A8A8A, 0x4FC3F7, 0x303030 };
 static const Theme NIGHT = { 0x000000, 0xC62828, 0x6A1515, 0xE53935, 0x2A0000 };
 static bool nightMode = false;
+static UiLanguage language = UI_DE;
+// Labels use ASCII only (the fonts have no umlauts), German first, English second.
+static const char *tr(const char *de, const char *en) { return language == UI_EN ? en : de; }
+static const char *portSide() { return tr("BB", "Port"); }
+static const char *starboardSide() { return tr("StB", "Stbd"); }
 static bool backlightOff = false;
 static UiPage currentPage = UI_NAVIGATION;
 static lv_obj_t *pages[UI_PAGE_COUNT];
@@ -120,8 +125,8 @@ static void refreshNavigation() {
     if (rising >= 0) {
       long mins = (long)(((rising ? data.tideTimeHigh : data.tideTimeLow) - now) / 60);
       snprintf(b, sizeof b, "%s %s  -  %s in %ldh%02ld",
-               rising ? LV_SYMBOL_UP : LV_SYMBOL_DOWN, rising ? "steigend" : "fallend",
-               rising ? "HW" : "NW", mins / 60, mins % 60);
+               rising ? LV_SYMBOL_UP : LV_SYMBOL_DOWN, rising ? tr("steigend", "rising") : tr("fallend", "falling"),
+               rising ? "HW" : tr("NW", "LW"), mins / 60, mins % 60);
     }
   }
   setText(lTrend, b);
@@ -131,9 +136,9 @@ static void refreshNavigation() {
   if (data.sog.has)      { snprintf(b, sizeof b, "%.1f", data.sog.v * 1.943844); setText(lSog, b); }
   if (data.cog.has)      { snprintf(b, sizeof b, "%03d" DEG, deg(data.cog.v)); setText(lCog, b); }
   if (data.aws.has)      { snprintf(b, sizeof b, "%.1f", data.aws.v * 1.943844); setText(lAws, b); }
-  if (data.awa.has)      { snprintf(b, sizeof b, "%s %03d" DEG, data.awa.v < 0 ? "BB" : "StB", deg(fabs(data.awa.v))); setText(lAwa, b); }
+  if (data.awa.has)      { snprintf(b, sizeof b, "%s %03d" DEG, data.awa.v < 0 ? portSide() : starboardSide(), deg(fabs(data.awa.v))); setText(lAwa, b); }
   if (data.pressure.has) { snprintf(b, sizeof b, "%.0f", data.pressure.v / 100.0); setText(lPress, b); }
-  if (data.wtemp.has)    { snprintf(b, sizeof b, "Wasser %.1f" DEG "C", data.wtemp.v - 273.15); setText(lWtemp, b); }
+  if (data.wtemp.has)    { snprintf(b, sizeof b, "%s %.1f" DEG "C", tr("Wasser", "Water"), data.wtemp.v - 273.15); setText(lWtemp, b); }
 
   setStale(lDepth, data.depth.fresh());
   setStale(lSog, data.sog.fresh());        setStale(lCog, data.cog.fresh());
@@ -152,7 +157,7 @@ static void refreshBatteries() {
     lv_obj_remove_flag(w.tile, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_pos(w.tile, 8 + i * (width + 8), 0); lv_obj_set_width(w.tile, width);
     char text[64];
-    snprintf(text, sizeof text, "%s", b.name[0] ? b.name : (b.id[0] ? b.id : "Keine Batteriedaten"));
+    snprintf(text, sizeof text, "%s", b.name[0] ? b.name : (b.id[0] ? b.id : tr("Keine Batteriedaten", "No battery data")));
     setText(w.name, text);
     showValue(w.soc, b.stateOfCharge, "%.0f %%", 100);
     int soc = b.stateOfCharge.has ? (int)lround(b.stateOfCharge.v * 100) : 0;
@@ -165,8 +170,8 @@ static void refreshBatteries() {
     showValue(w.temperature, b.temperature, "%.1f" DEG "C", 1, -273.15);
     if (b.timeRemaining.has && b.timeRemaining.v >= 0) {
       long minutes = (long)(b.timeRemaining.v / 60);
-      snprintf(text, sizeof text, "Rest: %ldh%02ld", minutes / 60, minutes % 60);
-    } else snprintf(text, sizeof text, "Rest: --");
+      snprintf(text, sizeof text, "%s: %ldh%02ld", tr("Rest", "Time left"), minutes / 60, minutes % 60);
+    } else snprintf(text, sizeof text, "%s: --", tr("Rest", "Time left"));
     setText(w.remaining, text); setStale(w.remaining, b.timeRemaining.fresh());
   }
 }
@@ -180,11 +185,11 @@ static void refreshEngines() {
     if (i >= columns) { lv_obj_add_flag(w.tile, LV_OBJ_FLAG_HIDDEN); continue; }
     lv_obj_remove_flag(w.tile, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_pos(w.tile, 8 + i * (width + 8), 0); lv_obj_set_width(w.tile, width);
-    setText(w.name, m.name[0] ? m.name : (m.id[0] ? m.id : "Keine Motordaten"));
+    setText(w.name, m.name[0] ? m.name : (m.id[0] ? m.id : tr("Keine Motordaten", "No engine data")));
     const char *state = "Status: --";
-    if (!strcmp(m.state, "started")) state = "Laeuft";
-    else if (!strcmp(m.state, "stopped")) state = "Gestoppt";
-    else if (!strcmp(m.state, "unusable")) state = "Nicht verfuegbar";
+    if (!strcmp(m.state, "started")) state = tr("Laeuft", "Running");
+    else if (!strcmp(m.state, "stopped")) state = tr("Gestoppt", "Stopped");
+    else if (!strcmp(m.state, "unusable")) state = tr("Nicht verfuegbar", "Unavailable");
     setText(w.state, state);
     setStale(w.state, m.state[0] && millis() - m.stateMs < STALE_SECONDS * 1000UL);
     showValue(w.rpm, m.revolutions, "%.0f", 60);
@@ -200,16 +205,16 @@ static void refreshTanks() {
   const TankType types[] = { TANK_FUEL, TANK_FRESH_WATER, sewage };
   for (size_t i = 0; i < 3; ++i) {
     auto &w = tanks[i]; const auto &t = data.tanks[types[i]];
-    setText(w.name, t.name[0] ? t.name : (t.id[0] ? t.id : "Keine Tankdaten"));
-    setText(w.kind, i == 2 && t.id[0] ? (sewage == TANK_BLACK_WATER ? "Schwarzwasser" : "Grauwasser") : "");
+    setText(w.name, t.name[0] ? t.name : (t.id[0] ? t.id : tr("Keine Tankdaten", "No tank data")));
+    setText(w.kind, i == 2 && t.id[0] ? (sewage == TANK_BLACK_WATER ? tr("Schwarzwasser", "Black water") : tr("Grauwasser", "Grey water")) : "");
     showValue(w.level, t.currentLevel, "%.0f %%", 100);
     lv_bar_set_value(w.bar, t.currentLevel.has ? (int)lround(t.currentLevel.v * 100) : 0, LV_ANIM_OFF);
     lv_obj_set_style_opa(w.bar, t.currentLevel.fresh() ? LV_OPA_COVER : LV_OPA_40, 0);
-    setText(w.status, !t.currentLevel.has ? "Fuellstand unbekannt" : (t.currentLevel.fresh() ? "Fuellstand" : "Fuellstand veraltet"));
+    setText(w.status, !t.currentLevel.has ? tr("Fuellstand unbekannt", "Level unknown") : (t.currentLevel.fresh() ? tr("Fuellstand", "Level") : tr("Fuellstand veraltet", "Level stale")));
     showValue(w.volume, t.currentVolume, "%.0f l", 1000);
     char text[64];
-    if (t.capacity.has) snprintf(text, sizeof text, "Kapazitaet: %.0f l", t.capacity.v * 1000);
-    else snprintf(text, sizeof text, "Kapazitaet: --");
+    if (t.capacity.has) snprintf(text, sizeof text, "%s: %.0f l", tr("Kapazitaet", "Capacity"), t.capacity.v * 1000);
+    else snprintf(text, sizeof text, "%s: --", tr("Kapazitaet", "Capacity"));
     setText(w.capacity, text);
   }
 }
@@ -260,7 +265,7 @@ static void drawWindDial(lv_event_t *event) {
 static void showWindAngle(lv_obj_t *label, const Val &angle, const char *prefix) {
   char text[48];
   if (angle.has) snprintf(text, sizeof text, "%s%s %03d" DEG, prefix,
-    angle.v < 0 ? "BB" : "StB", (int)lround(fabs(angle.v) * 180 / M_PI));
+    angle.v < 0 ? portSide() : starboardSide(), (int)lround(fabs(angle.v) * 180 / M_PI));
   else snprintf(text, sizeof text, "%s--", prefix);
   setText(label, text); setStale(label, angle.fresh());
 }
@@ -277,7 +282,7 @@ static void refreshOverview() {
   else snprintf(text, sizeof text, "COG --");
   setText(overview.cog, text); setStale(overview.cog, data.cog.fresh());
   bool staleWind = (data.aws.has && !data.aws.fresh()) || (data.awa.has && !data.awa.fresh());
-  setText(overview.windTitle, staleWind ? "WIND VERALTET" : "WIND ZUM BUG");
+  setText(overview.windTitle, staleWind ? tr("WIND VERALTET", "WIND STALE") : tr("WIND ZUM BUG", "WIND RELATIVE TO BOW"));
   WindDialState next = { data.awa.v, data.twa.v, data.awa.has, data.twa.has, data.awa.fresh(), data.twa.fresh() };
   if (next.apparent != windDial.apparent || next.trueWater != windDial.trueWater ||
       next.hasApparent != windDial.hasApparent || next.hasTrue != windDial.hasTrue ||
@@ -289,8 +294,8 @@ static void refreshOverview() {
   showValue(overview.coolant, engine.coolantTemperature, "%.1f" DEG "C", 1, -273.15);
   showValue(overview.oil, engine.oilPressure, "%.1f bar", 0.00001);
   showValue(overview.voltage, engine.alternatorVoltage, "%.2f V");
-  if (engine.id[0]) snprintf(text, sizeof text, "Motor: %.24s", engine.name[0] ? engine.name : engine.id);
-  else snprintf(text, sizeof text, "Kein Motor erkannt");
+  if (engine.id[0]) snprintf(text, sizeof text, "%s: %.24s", tr("Motor", "Engine"), engine.name[0] ? engine.name : engine.id);
+  else snprintf(text, sizeof text, "%s", tr("Kein Motor erkannt", "No engine detected"));
   setText(lHint, text);
 }
 void uiRefresh() {
@@ -304,28 +309,31 @@ void uiRefresh() {
     setText(lPos, text); setStale(lPos, data.lat.fresh() && data.lon.fresh());
     refreshNavigation();
   } else {
-    setText(lPos, currentPage == UI_BATTERIES ? "Batterien" : (currentPage == UI_ENGINES ? "Motoren" : (currentPage == UI_TANKS ? "Tanks" : "Uebersicht"))); setStale(lPos, true);
+    setText(lPos, currentPage == UI_BATTERIES ? tr("Batterien", "Batteries") : (currentPage == UI_ENGINES ? tr("Motoren", "Engines") :
+                  (currentPage == UI_TANKS ? "Tanks" : tr("Uebersicht", "Overview")))); setStale(lPos, true);
     if (currentPage == UI_BATTERIES) refreshBatteries();
     else if (currentPage == UI_ENGINES) refreshEngines();
     else if (currentPage == UI_TANKS) refreshTanks();
     else refreshOverview();
   }
   switch (linkState) {
-    case LINK_NO_WIFI: setText(lStatus, LV_SYMBOL_WIFI " kein WLAN"); break;
+    case LINK_NO_WIFI: setText(lStatus, tr(LV_SYMBOL_WIFI " kein WLAN", LV_SYMBOL_WIFI " no Wi-Fi")); break;
     case LINK_NO_SIGNALK: setText(lStatus, LV_SYMBOL_WIFI " Signal K ?"); break;
-    case LINK_SECURITY_CONFIG: setText(lStatus, "Konfig pruefen"); break;
-    case LINK_WAIT_TIME: setText(lStatus, "Uhrzeit fehlt"); break;
-    case LINK_AUTH_FAILED: setText(lStatus, "Zugriff abgelehnt"); break;
+    case LINK_SECURITY_CONFIG: setText(lStatus, tr("Konfig pruefen", "Check config")); break;
+    case LINK_WAIT_TIME: setText(lStatus, tr("Uhrzeit fehlt", "No time")); break;
+    case LINK_AUTH_FAILED: setText(lStatus, tr("Zugriff abgelehnt", "Access denied")); break;
     case LINK_TLS_ERROR: setText(lStatus, "TLS/Server ?"); break;
-    case LINK_SYNCING: setText(lStatus, "Datenabgleich"); break;
-    case LINK_PAIRING: setText(lStatus, "Freigabe am Server"); break;
-    case LINK_PAIR_DENIED: setText(lStatus, "Freigabe pruefen"); break;
+    case LINK_SYNCING: setText(lStatus, tr("Datenabgleich", "Syncing")); break;
+    case LINK_PAIRING: setText(lStatus, tr("Freigabe am Server", "Approve on server")); break;
+    case LINK_PAIR_DENIED: setText(lStatus, tr("Freigabe pruefen", "Check approval")); break;
     case LINK_OK: setText(lStatus, signalKTls ? LV_SYMBOL_WIFI " Signal K TLS" : LV_SYMBOL_WIFI " Signal K OK"); break;
     default: setText(lStatus, LV_SYMBOL_WIFI " Signal K ?"); break;
   }
 }
 static void refreshTimer(lv_timer_t *) { uiRefresh(); }
 void uiSetNight(bool night) { nightMode = night; applyTheme(); }
+void uiSetLanguage(UiLanguage next) { language = next == UI_EN ? UI_EN : UI_DE; }
+UiLanguage uiGetLanguage() { return language; }
 bool uiIsNight() { return nightMode; }
 UiPage uiGetPage() { return currentPage; }
 void uiSetPage(UiPage page) {
@@ -335,10 +343,11 @@ void uiSetPage(UiPage page) {
     if (i == page) lv_obj_remove_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
   }
-  static const char *const titles[] = { "NAVIGATION", "BATTERIEN", "MOTOREN", "TANKS", "UEBERSICHT" };
-  char text[64]; snprintf(text, sizeof text, LV_SYMBOL_LEFT "   %s  %d/%d   " LV_SYMBOL_RIGHT, titles[page], page + 1, UI_PAGE_COUNT);
+  static const char *const titlesDe[] = { "NAVIGATION", "BATTERIEN", "MOTOREN", "TANKS", "UEBERSICHT" };
+  static const char *const titlesEn[] = { "NAVIGATION", "BATTERIES", "ENGINES", "TANKS", "OVERVIEW" };
+  char text[64]; snprintf(text, sizeof text, LV_SYMBOL_LEFT "   %s  %d/%d   " LV_SYMBOL_RIGHT, tr(titlesDe[page], titlesEn[page]), page + 1, UI_PAGE_COUNT);
   setText(lPage, text);
-  setText(lHint, page == UI_BATTERIES ? "+ Entladen / - Laden" : "");
+  setText(lHint, page == UI_BATTERIES ? tr("+ Entladen / - Laden", "+ discharge / - charge") : "");
   uiRefresh();
 }
 // Evaluate the entire drag on release so slow swipes work too. A drag must not
@@ -376,64 +385,66 @@ static lv_obj_t *engineRow(lv_obj_t *tile, const char *name, int y) {
 static void buildBatteries() {
   for (auto &w : batteries) {
     w.tile = mkTile(pages[UI_BATTERIES], 8, 0, 256, 400, "");
-    w.name = positionedLabel(w.tile, F_S, false, "Batterie", 0, 0);
+    w.name = positionedLabel(w.tile, F_S, false, tr("Batterie", "Battery"), 0, 0);
     lv_obj_set_width(w.name, lv_pct(100)); lv_label_set_long_mode(w.name, LV_LABEL_LONG_DOT);
     w.soc = positionedLabel(w.tile, F_L, false, "-- %", 0, 32);
     w.bar = lv_bar_create(w.tile); lv_obj_set_pos(w.bar, 0, 96); lv_obj_set_size(w.bar, lv_pct(100), 8);
     lv_obj_remove_flag(w.bar, LV_OBJ_FLAG_CLICKABLE);
-    positionedLabel(w.tile, F_S, true, "Spannung", 0, 120);
+    positionedLabel(w.tile, F_S, true, tr("Spannung", "Voltage"), 0, 120);
     w.voltage = positionedLabel(w.tile, F_M, false, "--", 0, 142);
-    positionedLabel(w.tile, F_S, true, "Strom", 0, 198);
+    positionedLabel(w.tile, F_S, true, tr("Strom", "Current"), 0, 198);
     w.current = positionedLabel(w.tile, F_M, false, "--", 0, 220);
-    positionedLabel(w.tile, F_S, true, "Temperatur", 0, 276);
+    positionedLabel(w.tile, F_S, true, tr("Temperatur", "Temperature"), 0, 276);
     w.temperature = positionedLabel(w.tile, F_M, false, "--", 0, 298);
-    w.remaining = positionedLabel(w.tile, F_XS, true, "Rest: --", 0, 350);
+    w.remaining = positionedLabel(w.tile, F_XS, true, tr("Rest: --", "Time left: --"), 0, 350);
   }
 }
 static void buildEngines() {
   for (auto &w : engines) {
     w.tile = mkTile(pages[UI_ENGINES], 8, 0, 388, 400, "");
-    w.name = positionedLabel(w.tile, F_S, false, "Motor", 0, 0);
+    w.name = positionedLabel(w.tile, F_S, false, tr("Motor", "Engine"), 0, 0);
     lv_obj_set_width(w.name, lv_pct(100)); lv_label_set_long_mode(w.name, LV_LABEL_LONG_DOT);
     w.state = positionedLabel(w.tile, F_S, true, "Status: --", 0, 28);
     w.rpm = positionedLabel(w.tile, F_L, false, "--", 0, 62);
-    lv_obj_t *unit = mkLabel(w.tile, F_S, true, "U/min"); lv_obj_align(unit, LV_ALIGN_TOP_RIGHT, 0, 82);
-    w.coolant = engineRow(w.tile, "Kuehlmittel", 132);
-    w.oil = engineRow(w.tile, "Oeldruck", 178);
-    w.voltage = engineRow(w.tile, "Ladespannung", 224);
-    w.temperature = engineRow(w.tile, "Motortemp.", 270);
-    w.hours = engineRow(w.tile, "Betriebsstd.", 316);
+    lv_obj_t *unit = mkLabel(w.tile, F_S, true, tr("U/min", "RPM")); lv_obj_align(unit, LV_ALIGN_TOP_RIGHT, 0, 82);
+    w.coolant = engineRow(w.tile, tr("Kuehlmittel", "Coolant"), 132);
+    w.oil = engineRow(w.tile, tr("Oeldruck", "Oil pressure"), 178);
+    w.voltage = engineRow(w.tile, tr("Ladespannung", "Alternator"), 224);
+    w.temperature = engineRow(w.tile, tr("Motortemp.", "Engine temp."), 270);
+    w.hours = engineRow(w.tile, tr("Betriebsstd.", "Engine hours"), 316);
   }
 }
 static void buildTanks() {
-  static const char *const titles[] = { "KRAFTSTOFF", "FRISCHWASSER", "SCHMUTZWASSER" };
+  static const char *const titlesDe[] = { "KRAFTSTOFF", "FRISCHWASSER", "SCHMUTZWASSER" };
+  static const char *const titlesEn[] = { "FUEL", "FRESH WATER", "WASTE WATER" };
   for (size_t i = 0; i < 3; ++i) {
     auto &w = tanks[i];
-    w.tile = mkTile(pages[UI_TANKS], 8 + i * 264, 0, 256, 400, titles[i]);
-    w.name = positionedLabel(w.tile, F_S, false, "Keine Tankdaten", 0, 32);
+    w.tile = mkTile(pages[UI_TANKS], 8 + i * 264, 0, 256, 400, tr(titlesDe[i], titlesEn[i]));
+    w.name = positionedLabel(w.tile, F_S, false, tr("Keine Tankdaten", "No tank data"), 0, 32);
     lv_obj_set_width(w.name, lv_pct(100)); lv_label_set_long_mode(w.name, LV_LABEL_LONG_DOT);
     w.kind = positionedLabel(w.tile, F_XS, true, "", 0, 60);
     w.level = mkLabel(w.tile, F_L, false, "--"); lv_obj_align(w.level, LV_ALIGN_TOP_MID, 0, 104);
     w.bar = lv_bar_create(w.tile); lv_obj_set_pos(w.bar, 0, 172); lv_obj_set_size(w.bar, lv_pct(100), 24);
     lv_obj_remove_flag(w.bar, LV_OBJ_FLAG_CLICKABLE);
     w.status = positionedLabel(w.tile, F_XS, true, "", 0, 208);
-    positionedLabel(w.tile, F_S, true, "Inhalt", 0, 264);
+    positionedLabel(w.tile, F_S, true, tr("Inhalt", "Contents"), 0, 264);
     w.volume = positionedLabel(w.tile, F_M, false, "--", 0, 290);
-    w.capacity = positionedLabel(w.tile, F_XS, true, "Kapazitaet: --", 0, 354);
+    w.capacity = positionedLabel(w.tile, F_XS, true, tr("Kapazitaet: --", "Capacity: --"), 0, 354);
   }
 }
 static void buildOverview() {
   lv_obj_t *tile = mkTile(pages[UI_OVERVIEW], 8, 0, 320, 292, "");
-  overview.windTitle = positionedLabel(tile, F_S, true, "WIND ZUM BUG", 0, 0);
+  overview.windTitle = positionedLabel(tile, F_S, true, tr("WIND ZUM BUG", "WIND RELATIVE TO BOW"), 0, 0);
   overview.dial = lv_obj_create(tile); lv_obj_remove_style_all(overview.dial);
   lv_obj_set_pos(overview.dial, 0, 22); lv_obj_set_size(overview.dial, 294, 224);
   lv_obj_remove_flag(overview.dial, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_remove_flag(overview.dial, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_event_cb(overview.dial, drawWindDial, LV_EVENT_DRAW_MAIN, nullptr);
-  lv_obj_t *label = mkLabel(overview.dial, F_XS, true, "BUG"); lv_obj_align(label, LV_ALIGN_TOP_MID, 0, 1);
-  label = positionedLabel(overview.dial, F_XS, true, "BB", 7, 103);
-  label = positionedLabel(overview.dial, F_XS, true, "StB", 264, 103);
-  positionedLabel(tile, F_XS, true, "Voll: scheinbar / Kontur: wahr", 0, 247);
+  lv_obj_t *label = mkLabel(overview.dial, F_XS, true, tr("BUG", "BOW")); lv_obj_align(label, LV_ALIGN_TOP_MID, 0, 1);
+  positionedLabel(overview.dial, F_XS, true, portSide(), 7, 103);
+  // Right-aligned so the longer English label stays inside the dial area.
+  label = mkLabel(overview.dial, F_XS, true, starboardSide()); lv_obj_align(label, LV_ALIGN_TOP_RIGHT, -5, 103);
+  positionedLabel(tile, F_XS, true, tr("Voll: scheinbar / Kontur: wahr", "Filled: apparent / outline: true"), 0, 247);
   overview.aws = mkLabel(overview.dial, F_L, false, "--"); lv_obj_align(overview.aws, LV_ALIGN_TOP_MID, 0, 66);
   label = mkLabel(overview.dial, F_XS, true, "AWS kn"); lv_obj_align(label, LV_ALIGN_TOP_MID, 0, 120);
   overview.awa = mkLabel(overview.dial, F_S, false, "AWA --"); lv_obj_align(overview.awa, LV_ALIGN_TOP_MID, 0, 145);
@@ -445,18 +456,26 @@ static void buildOverview() {
     return value;
   };
   overview.sog = navTile(336, 0, "SOG  kn", "COG --", &overview.cog);
-  overview.depth = navTile(568, 0, "TIEFE  m", "unter Geber", nullptr);
-  overview.stw = navTile(336, 150, "STW  kn", "durchs Wasser", nullptr);
+  overview.depth = navTile(568, 0, tr("TIEFE  m", "DEPTH  m"), tr("unter Geber", "below transducer"), nullptr);
+  overview.stw = navTile(336, 150, "STW  kn", tr("durchs Wasser", "through water"), nullptr);
   overview.tws = navTile(568, 150, "TWS  kn", "TWA --", &overview.twa);
   auto engineTile = [&](int x, const char *title) {
     lv_obj_t *card = mkTile(pages[UI_OVERVIEW], x, 300, 190, 100, "");
     positionedLabel(card, F_XS, true, title, 0, 0);
     return positionedLabel(card, F_M, false, "--", 0, 34);
   };
-  overview.rpm = engineTile(8, "DREHZAHL U/min");
-  overview.coolant = engineTile(206, "KUEHLMITTEL");
-  overview.oil = engineTile(404, "OELDRUCK");
-  overview.voltage = engineTile(602, "LADESPANNUNG");
+  overview.rpm = engineTile(8, tr("DREHZAHL U/min", "ENGINE RPM"));
+  overview.coolant = engineTile(206, tr("KUEHLMITTEL", "COOLANT"));
+  overview.oil = engineTile(404, tr("OELDRUCK", "OIL PRESSURE"));
+  overview.voltage = engineTile(602, tr("LADESPANNUNG", "ALTERNATOR"));
+}
+// Button that switches to the other language: shows the target language's own name.
+static void languageButton(lv_obj_t *parent, int x, int y) {
+  lv_obj_t *button = lv_button_create(parent); lv_obj_set_size(button, 150, 46); lv_obj_set_pos(button, x, y);
+  lv_obj_set_style_bg_color(button, lv_color_hex(0x243648), 0);
+  lv_obj_t *label = lv_label_create(button); lv_obj_set_style_text_font(label, F_S, 0);
+  lv_label_set_text(label, language == UI_EN ? "Deutsch" : "English"); lv_obj_center(label);
+  lv_obj_add_event_cb(button, [](lv_event_t *) { uiRequestLanguage(language == UI_EN ? UI_DE : UI_EN); }, LV_EVENT_CLICKED, nullptr);
 }
 static void setupDialog(lv_event_t *) {
   lv_obj_t *overlay = lv_obj_create(lv_screen_active());
@@ -465,33 +484,37 @@ static void setupDialog(lv_event_t *) {
   lv_obj_set_style_bg_color(overlay,lv_color_hex(0x000000),0); lv_obj_set_style_bg_opa(overlay,LV_OPA_80,0);
   lv_obj_t *box = lv_obj_create(overlay); lv_obj_set_size(box,630,240); lv_obj_center(box);
   lv_obj_set_style_bg_color(box,lv_color_hex(0x111B25),0); lv_obj_remove_flag(box,LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_t *label = lv_label_create(box); lv_obj_set_style_text_font(label,F_M,0); lv_label_set_text(label,"Kielio einrichten?"); lv_obj_set_pos(label,4,0);
+  lv_obj_t *label = lv_label_create(box); lv_obj_set_style_text_font(label,F_M,0); lv_label_set_text(label,tr("Kielio einrichten?","Set up Kielio?")); lv_obj_set_pos(label,4,0);
   lv_obj_set_style_text_color(label,lv_color_hex(0xE8E8E8),0);
-  label = lv_label_create(box); lv_obj_set_style_text_font(label,F_S,0); lv_label_set_text(label,"Die Anzeige startet neu. Danach per Handy\nmit dem Setup-WLAN verbinden."); lv_obj_set_pos(label,4,55);
+  languageButton(box,446,-4);
+  label = lv_label_create(box); lv_obj_set_style_text_font(label,F_S,0); lv_label_set_text(label,tr("Die Anzeige startet neu. Danach per Handy\nmit dem Setup-WLAN verbinden.","The display restarts. Then connect your phone\nto the setup Wi-Fi.")); lv_obj_set_pos(label,4,55);
   lv_obj_set_style_text_color(label,lv_color_hex(0xC0CCD8),0);
   for (int i=0;i<2;++i) {
     lv_obj_t *button=lv_button_create(box); lv_obj_set_size(button,270,55); lv_obj_set_pos(button,i?300:4,135);
-    label=lv_label_create(button); lv_obj_set_style_text_font(label,F_S,0); lv_label_set_text(label,i?"Einrichten":"Abbrechen"); lv_obj_center(label);
+    label=lv_label_create(button); lv_obj_set_style_text_font(label,F_S,0); lv_label_set_text(label,i?tr("Einrichten","Set up"):tr("Abbrechen","Cancel")); lv_obj_center(label);
     if(i) lv_obj_add_event_cb(button,[](lv_event_t *){uiRequestSetup();},LV_EVENT_CLICKED,nullptr);
     else lv_obj_add_event_cb(button,[](lv_event_t *event){lv_obj_delete((lv_obj_t *)lv_event_get_user_data(event));},LV_EVENT_CLICKED,overlay);
   }
 }
+// Called again after a language change in setup mode; it replaces the whole screen.
 void uiBuildSetup(const char *ssid, const char *password) {
   auto label=[](const char *text,const lv_font_t *font,int x,int y) {
     lv_obj_t *obj=lv_label_create(lv_screen_active()); lv_label_set_text(obj,text); lv_obj_set_style_text_font(obj,font,0);
     lv_obj_set_style_text_color(obj,lv_color_hex(0xE8E8E8),0); lv_obj_set_pos(obj,x,y); return obj;
   };
+  lv_obj_clean(lv_screen_active());
   lv_obj_set_style_bg_color(lv_screen_active(),lv_color_hex(0x000000),0);
   lv_obj_remove_flag(lv_screen_active(),LV_OBJ_FLAG_SCROLLABLE);
-  label("Kielio einrichten",F_M,28,22);
-  label("1. Mit Handy oder Rechner ins Setup-WLAN",F_S,28,83);
-  label(ssid,F_M,28,126); label("WLAN-Passwort:",F_S,28,184); label(password,F_M,28,214);
-  label("2. Im Browser oeffnen:",F_S,28,282); label("http://192.168.4.1",F_M,28,315);
-  label("QR-Code verbindet mit dem Setup-WLAN.",F_XS,28,382);
+  label(tr("Kielio einrichten","Set up Kielio"),F_M,28,22);
+  languageButton(lv_screen_active(),595,22);
+  label(tr("1. Mit Handy oder Rechner ins Setup-WLAN","1. Join the setup Wi-Fi with phone or computer"),F_S,28,83);
+  label(ssid,F_M,28,126); label(tr("WLAN-Passwort:","Wi-Fi password:"),F_S,28,184); label(password,F_M,28,214);
+  label(tr("2. Im Browser oeffnen:","2. Open in a browser:"),F_S,28,282); label("http://192.168.4.1",F_M,28,315);
+  label(tr("QR-Code verbindet mit dem Setup-WLAN.","The QR code joins the setup Wi-Fi."),F_XS,28,382);
   lv_obj_t *qr=lv_qrcode_create(lv_screen_active()); lv_qrcode_set_size(qr,190); lv_qrcode_set_dark_color(qr,lv_color_hex(0)); lv_qrcode_set_light_color(qr,lv_color_hex(0xFFFFFF)); lv_obj_set_pos(qr,575,123);
   char wifi[160]; snprintf(wifi,sizeof wifi,"WIFI:T:WPA;S:%s;P:%s;;",ssid,password); lv_qrcode_update(qr,wifi,strlen(wifi));
   lv_obj_t *button=lv_button_create(lv_screen_active()); lv_obj_set_pos(button,552,410); lv_obj_set_size(button,220,46);
-  lv_obj_t *text=lv_label_create(button); lv_obj_set_style_text_font(text,F_S,0); lv_label_set_text(text,"Zurueck / Neustart"); lv_obj_center(text);
+  lv_obj_t *text=lv_label_create(button); lv_obj_set_style_text_font(text,F_S,0); lv_label_set_text(text,tr("Zurueck / Neustart","Back / restart")); lv_obj_center(text);
   lv_obj_add_event_cb(button,[](lv_event_t *){uiRequestRestart();},LV_EVENT_CLICKED,nullptr);
 }
 void uiBuild() {
@@ -514,26 +537,26 @@ void uiBuild() {
   l = mkLabel(t, F_M, true, "HW");                     lv_obj_align(l, LV_ALIGN_TOP_LEFT, 0, 34);
   lHwTime    = mkLabel(t, F_M, false, "--:--");        lv_obj_align(lHwTime, LV_ALIGN_TOP_LEFT, 90, 34);
   lHwHeight  = mkLabel(t, F_M, false, "-- m");         lv_obj_align(lHwHeight, LV_ALIGN_TOP_RIGHT, 0, 34);
-  l = mkLabel(t, F_M, true, "NW");                     lv_obj_align(l, LV_ALIGN_TOP_LEFT, 0, 84);
+  l = mkLabel(t, F_M, true, tr("NW", "LW"));                     lv_obj_align(l, LV_ALIGN_TOP_LEFT, 0, 84);
   lNwTime    = mkLabel(t, F_M, false, "--:--");        lv_obj_align(lNwTime, LV_ALIGN_TOP_LEFT, 90, 84);
   lNwHeight  = mkLabel(t, F_M, false, "-- m");         lv_obj_align(lNwHeight, LV_ALIGN_TOP_RIGHT, 0, 84);
   lTrend     = mkLabel(t, F_S, false, "");             lv_obj_align(lTrend, LV_ALIGN_BOTTOM_LEFT, 0, -6);
   lNowHeight = mkLabel(t, F_M, false, "");             lv_obj_align(lNowHeight, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
 
-  t = mkTile(pages[UI_NAVIGATION], 536, 0, 256, 212, "TIEFE  m");
+  t = mkTile(pages[UI_NAVIGATION], 536, 0, 256, 212, tr("TIEFE  m", "DEPTH  m"));
   lDepth = mkLabel(t, F_L, false, "--");               lv_obj_align(lDepth, LV_ALIGN_CENTER, 0, 10);
 
-  t = mkTile(pages[UI_NAVIGATION], 8, 220, 256, 180, "FAHRT kn / KURS");
+  t = mkTile(pages[UI_NAVIGATION], 8, 220, 256, 180, tr("FAHRT kn / KURS", "SOG kn / COG"));
   lSog = mkLabel(t, F_L, false, "--");                 lv_obj_align(lSog, LV_ALIGN_TOP_LEFT, 0, 36);
   lCog = mkLabel(t, F_M, false, "---" DEG);            lv_obj_align(lCog, LV_ALIGN_BOTTOM_LEFT, 0, 0);
 
-  t = mkTile(pages[UI_NAVIGATION], 272, 220, 256, 180, "WIND schb. kn");
+  t = mkTile(pages[UI_NAVIGATION], 272, 220, 256, 180, tr("WIND schb. kn", "APP. WIND kn"));
   lAws = mkLabel(t, F_L, false, "--");                 lv_obj_align(lAws, LV_ALIGN_TOP_LEFT, 0, 36);
   lAwa = mkLabel(t, F_M, false, "---" DEG);            lv_obj_align(lAwa, LV_ALIGN_BOTTOM_LEFT, 0, 0);
 
-  t = mkTile(pages[UI_NAVIGATION], 536, 220, 256, 180, "LUFTDRUCK hPa");
+  t = mkTile(pages[UI_NAVIGATION], 536, 220, 256, 180, tr("LUFTDRUCK hPa", "PRESSURE hPa"));
   lPress = mkLabel(t, F_L, false, "----");             lv_obj_align(lPress, LV_ALIGN_TOP_LEFT, 0, 36);
-  lWtemp = mkLabel(t, F_S, false, "Wasser --");        lv_obj_align(lWtemp, LV_ALIGN_BOTTOM_LEFT, 0, -6);
+  lWtemp = mkLabel(t, F_S, false, tr("Wasser --", "Water --"));        lv_obj_align(lWtemp, LV_ALIGN_BOTTOM_LEFT, 0, -6);
 
   buildBatteries(); buildEngines(); buildTanks(); buildOverview();
   lPage = mkLabel(scr, F_XS, true, ""); lv_obj_align(lPage, LV_ALIGN_BOTTOM_MID, 0, -6);

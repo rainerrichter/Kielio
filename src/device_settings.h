@@ -9,6 +9,7 @@ enum class Enrollment { Idle, Requested, Pending, Denied };
 struct DeviceSettings {
   std::string ssid, password, host, ca, token, clientId, pendingPath, setupPassword;
   std::string ntp = "", ntpFallback = "pool.ntp.org";
+  std::string language = "de";  // Display and setup language: "de" or "en".
   uint16_t port = 3443;
   bool tls = true;
   Enrollment enrollment = Enrollment::Idle;
@@ -43,6 +44,7 @@ inline const char *validateSettings(const DeviceSettings &s, bool allowEmpty = f
     if (!host->empty() && checkConnection(false,host->c_str(),"","",MIN_TLS_EPOCH) != ConnectionIssue::None) return "NTP-Host pruefen";
   if (!s.pendingPath.empty() && !validPendingPath(s.pendingPath)) return "Anfragepfad ungueltig";
   if (s.enrollment == Enrollment::Pending && s.pendingPath.empty()) return "Anfragepfad fehlt";
+  if (s.language != "de" && s.language != "en") return "Sprache ungueltig";
   if (allowEmpty && s.ssid.empty() && s.host.empty() && s.ca.empty() && s.token.empty()) return nullptr;
   if (s.ssid.empty()) return "WLAN-Name fehlt";
   if (!s.password.empty() && s.password.size() < 8) return "WLAN-Passwort zu kurz";
@@ -56,7 +58,7 @@ inline std::string encodeSettings(const DeviceSettings &s) {
   doc["host"] = s.host; doc["port"] = s.port; doc["ca"] = s.ca; doc["token"] = s.token;
   doc["clientId"] = s.clientId; doc["pendingPath"] = s.pendingPath; doc["setupPassword"] = s.setupPassword;
   doc["ntp"] = s.ntp; doc["ntpFallback"] = s.ntpFallback; doc["tls"] = s.tls;
-  doc["enrollment"] = (int)s.enrollment;
+  doc["enrollment"] = (int)s.enrollment; doc["language"] = s.language;
   std::string out; serializeJson(doc, out); return out;
 }
 inline bool decodeSettings(const char *json, size_t length, DeviceSettings &result) {
@@ -75,6 +77,9 @@ inline bool decodeSettings(const char *json, size_t length, DeviceSettings &resu
   s.setupPassword = doc["setupPassword"].as<std::string>(); s.ntp = doc["ntp"].as<std::string>();
   s.ntpFallback = doc["ntpFallback"].as<std::string>(); s.tls = doc["tls"].as<bool>();
   s.enrollment = (Enrollment)doc["enrollment"].as<int>();
+  // Settings stored before the language option have no key and stay German.
+  if (doc["language"].is<const char *>()) s.language = doc["language"].as<std::string>();
+  else if (!doc["language"].isNull()) return false;
   if (validateSettings(s, true)) return false;
   result = std::move(s); return true;
 }

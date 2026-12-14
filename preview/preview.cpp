@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <utility>
 #include <cassert>
@@ -20,6 +21,11 @@ bool signalKTls = SK_USE_TLS;
 static bool setupRequested = false;
 void uiRequestSetup() { setupRequested = true; }
 void uiRequestRestart() {}
+static int languageRequest = -1;
+void uiRequestLanguage(UiLanguage language) { languageRequest = language; }
+// Second run with "en": English labels, fewer screenshots (suffix _en).
+static bool EN = false;
+static const char *S(const char *de, const char *en) { return EN ? en : de; }
 static uint32_t fakeMs = 100000;          // simulierte millis()
 uint32_t millis() { return fakeMs; }
 static bool backlightOn = true;
@@ -62,6 +68,16 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
 }
 
 static void savePpm(const char *path) {      // P6, wird per Python zu PNG
+  std::string name(path);
+  if (EN) {
+    static const char *const english[] = { "tag", "nacht", "batterien", "motoren", "tanks", "overview", "setup" };
+    size_t start = name.rfind("/preview_") + 9;
+    std::string shot = name.substr(start, name.size() - 4 - start);
+    bool keep = false;
+    for (const char *wanted : english) keep |= shot == wanted;
+    if (!keep) return;
+    name.insert(name.size() - 4, "_en"); path = name.c_str();
+  }
   FILE *f = fopen(path, "wb");
   fprintf(f, "P6\n%d %d\n255\n", W, H);
   for (int i = 0; i < W * H; i++) {
@@ -90,6 +106,8 @@ static void render() {
 int main(int argc, char **argv) {
   setvbuf(stdout,nullptr,_IONBF,0);
   const char *out = argc > 1 ? argv[1] : ".";
+  for (int i = 2; i < argc; ++i) if (std::string(argv[i]) == "en") EN = true;
+  uiSetLanguage(EN ? UI_EN : UI_DE);
   setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1); tzset();
 
   lv_init();
@@ -103,6 +121,11 @@ int main(int argc, char **argv) {
     uiBuildSetup("Kielio-Setup-DEMO","ExamplePass-1234");
     lv_obj_invalidate(lv_screen_active()); lv_refr_now(nullptr);
     savePpm((std::string(out)+"/preview_setup.ppm").c_str());
+    assert(findText(lv_screen_active(), S("Kielio einrichten", "Set up Kielio")));
+    // Rebuilding for a language change replaces the previous screen.
+    uiSetLanguage(EN ? UI_DE : UI_EN); uiBuildSetup("Kielio-Setup-DEMO","ExamplePass-1234");
+    assert(findText(lv_screen_active(), S("Set up Kielio", "Kielio einrichten")));
+    assert(!findText(lv_screen_active(), S("Kielio einrichten", "Set up Kielio")));
     return 0;
   }
 
@@ -116,11 +139,11 @@ int main(int argc, char **argv) {
   linkState = LINK_NO_SIGNALK;
   render(); savePpm((std::string(out) + "/preview_start.ppm").c_str());
   uiSetPage(UI_TANKS); render(); savePpm((std::string(out) + "/preview_tanks_start.ppm").c_str());
-  assert(findText(lv_screen_active(), "Keine Tankdaten"));
-  assert(findText(lv_screen_active(), "Fuellstand unbekannt"));
+  assert(findText(lv_screen_active(), S("Keine Tankdaten", "No tank data")));
+  assert(findText(lv_screen_active(), S("Fuellstand unbekannt", "Level unknown")));
   uiSetPage(UI_OVERVIEW); render(); savePpm((std::string(out) + "/preview_overview_start.ppm").c_str());
   assert(findText(lv_screen_active(), "AWA --")); assert(findText(lv_screen_active(), "COG --"));
-  assert(findText(lv_screen_active(), "Kein Motor erkannt"));
+  assert(findText(lv_screen_active(), S("Kein Motor erkannt", "No engine detected")));
   uiSetPage(UI_NAVIGATION);
 
   // 2) Beispieldaten als Signal-K-Delta (SI-Einheiten wie im Signal K Standard)
@@ -202,18 +225,18 @@ int main(int argc, char **argv) {
   uiSetNight(false);
   uiSetPage(UI_TANKS); render(); savePpm((std::string(out) + "/preview_tanks.ppm").c_str());
   assert(findText(lv_screen_active(), "71 %")); assert(findText(lv_screen_active(), "38 %"));
-  assert(findText(lv_screen_active(), "64 %")); assert(findText(lv_screen_active(), "Schwarzwasser"));
-  assert(findText(lv_screen_active(), "106 l")); assert(findText(lv_screen_active(), "Kapazitaet: 240 l"));
+  assert(findText(lv_screen_active(), "64 %")); assert(findText(lv_screen_active(), S("Schwarzwasser", "Black water")));
+  assert(findText(lv_screen_active(), "106 l")); assert(findText(lv_screen_active(), S("Kapazitaet: 240 l", "Capacity: 240 l")));
   uiSetNight(true); render(); savePpm((std::string(out) + "/preview_tanks_nacht.ppm").c_str());
   uiSetNight(false);
   uiSetPage(UI_OVERVIEW); render(); savePpm((std::string(out) + "/preview_overview.ppm").c_str());
   assert(findText(lv_screen_active(), "5.5")); assert(findText(lv_screen_active(), "5.9"));
   assert(findText(lv_screen_active(), "10.7")); assert(findText(lv_screen_active(), "COG 245" "\xC2\xB0"));
-  assert(findText(lv_screen_active(), "AWA BB 045" "\xC2\xB0"));
-  assert(findText(lv_screen_active(), "TWA BB 070" "\xC2\xB0"));
+  assert(findText(lv_screen_active(), S("AWA BB 045" "\xC2\xB0", "AWA Port 045" "\xC2\xB0")));
+  assert(findText(lv_screen_active(), S("TWA BB 070" "\xC2\xB0", "TWA Port 070" "\xC2\xB0")));
   assert(findText(lv_screen_active(), "2200")); assert(findText(lv_screen_active(), "82.0" "\xC2\xB0" "C"));
   assert(findText(lv_screen_active(), "2.8 bar")); assert(findText(lv_screen_active(), "14.20 V"));
-  assert(findText(lv_screen_active(), "Motor: Motor BB"));
+  assert(findText(lv_screen_active(), S("Motor: Motor BB", "Engine: Motor BB")));
   uiSetNight(true); render(); savePpm((std::string(out) + "/preview_overview_nacht.ppm").c_str());
 
   // Exercise actual LVGL touch processing, including slow drags and tap/hold separation.
@@ -272,10 +295,10 @@ int main(int argc, char **argv) {
   assert(!data.tanks[TANK_WASTE_WATER].id[0]);
   value.set(0.23); applyValue("tanks.wasteWater.grey.currentLevel", value.as<JsonVariantConst>());
   assert(data.tanks[TANK_WASTE_WATER].currentLevel.v == 0.23);
-  uiSetPage(UI_TANKS); render(); assert(findText(lv_screen_active(), "Schwarzwasser"));
-  assert(!findText(lv_screen_active(), "Grauwasser"));
+  uiSetPage(UI_TANKS); render(); assert(findText(lv_screen_active(), S("Schwarzwasser", "Black water")));
+  assert(!findText(lv_screen_active(), S("Grauwasser", "Grey water")));
   data.tanks[TANK_BLACK_WATER] = TankData{};
-  render(); assert(findText(lv_screen_active(), "Grauwasser")); assert(findText(lv_screen_active(), "23 %"));
+  render(); assert(findText(lv_screen_active(), S("Grauwasser", "Grey water"))); assert(findText(lv_screen_active(), "23 %"));
   data = savedData;
   for (double invalid : { -0.1, 1.01, INFINITY * 1.0, NAN * 1.0 }) {
     value.set(invalid); applyValue("tanks.fuel.0.currentLevel", value.as<JsonVariantConst>());
@@ -287,7 +310,7 @@ int main(int argc, char **argv) {
   assert(!data.tanks[TANK_FUEL].currentVolume.has);
   value.set(-1); applyValue("tanks.fuel.0.capacity", value.as<JsonVariantConst>());
   assert(!data.tanks[TANK_FUEL].capacity.has);
-  render(); assert(findText(lv_screen_active(), "Fuellstand unbekannt"));
+  render(); assert(findText(lv_screen_active(), S("Fuellstand unbekannt", "Level unknown")));
   for (double edge : { 0.0, 1.0 }) {
     value.set(edge); applyValue("tanks.fuel.0.currentLevel", value.as<JsonVariantConst>());
     assert(data.tanks[TANK_FUEL].currentLevel.has && data.tanks[TANK_FUEL].currentLevel.v == edge);
@@ -347,22 +370,27 @@ int main(int argc, char **argv) {
   assert(lv_obj_get_style_text_opa(findText(lv_screen_active(), "2200"), LV_PART_MAIN) == LV_OPA_40);
   uiSetPage(UI_TANKS); render(); savePpm((std::string(out) + "/preview_tanks_veraltet.ppm").c_str());
   assert(lv_obj_get_style_text_opa(findText(lv_screen_active(), "71 %"), LV_PART_MAIN) == LV_OPA_40);
-  assert(findText(lv_screen_active(), "Fuellstand veraltet"));
+  assert(findText(lv_screen_active(), S("Fuellstand veraltet", "Level stale")));
   uiSetPage(UI_OVERVIEW); render(); savePpm((std::string(out) + "/preview_overview_veraltet.ppm").c_str());
-  assert(findText(lv_screen_active(), "WIND VERALTET"));
+  assert(findText(lv_screen_active(), S("WIND VERALTET", "WIND STALE")));
   assert(lv_obj_get_style_text_opa(findText(lv_screen_active(), "10.7"), LV_PART_MAIN) == LV_OPA_40);
-  for (const auto &status : { std::pair<LinkState, const char *>{LINK_SECURITY_CONFIG, "Konfig pruefen"},
-      {LINK_WAIT_TIME, "Uhrzeit fehlt"}, {LINK_AUTH_FAILED, "Zugriff abgelehnt"},
-      {LINK_TLS_ERROR, "TLS/Server ?"}, {LINK_SYNCING, "Datenabgleich"} }) {
+  for (const auto &status : { std::pair<LinkState, const char *>{LINK_SECURITY_CONFIG, S("Konfig pruefen", "Check config")},
+      {LINK_WAIT_TIME, S("Uhrzeit fehlt", "No time")}, {LINK_AUTH_FAILED, S("Zugriff abgelehnt", "Access denied")},
+      {LINK_TLS_ERROR, "TLS/Server ?"}, {LINK_SYNCING, S("Datenabgleich", "Syncing")} }) {
     linkState = status.first; uiRefresh();
     assert(findText(lv_screen_active(), status.second));
   }
   linkState = LINK_OK; uiRefresh();
   assert(findText(lv_screen_active(), LV_SYMBOL_WIFI " Signal K " SK_TLS_STATUS));
   touch(indev,770,463,true); touch(indev,770,463,false);
-  assert(findText(lv_screen_active(), "Kielio einrichten?"));
+  assert(findText(lv_screen_active(), S("Kielio einrichten?", "Set up Kielio?")));
   render();
-  lv_area_t confirmArea; lv_obj_get_coords(lv_obj_get_parent(findText(lv_screen_active(),"Einrichten")),&confirmArea);
+  // The language button names the other language and asks the app to switch.
+  lv_area_t languageArea; lv_obj_get_coords(lv_obj_get_parent(findText(lv_screen_active(),S("English","Deutsch"))),&languageArea);
+  int languageX=(languageArea.x1+languageArea.x2)/2,languageY=(languageArea.y1+languageArea.y2)/2;
+  touch(indev,languageX,languageY,true); touch(indev,languageX,languageY,false);
+  assert(languageRequest == (EN ? UI_DE : UI_EN));
+  lv_area_t confirmArea; lv_obj_get_coords(lv_obj_get_parent(findText(lv_screen_active(),S("Einrichten","Set up"))),&confirmArea);
   int confirmX=(confirmArea.x1+confirmArea.x2)/2,confirmY=(confirmArea.y1+confirmArea.y2)/2;
   touch(indev,confirmX,confirmY,true); touch(indev,confirmX,confirmY,false);
   assert(setupRequested);

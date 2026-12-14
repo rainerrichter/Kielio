@@ -25,6 +25,12 @@ Signal-K-Anzeige mit fünf Seiten: Navigation, Batterien, Motoren, Tanks und Üb
 |---|---|
 | ![Navigation Tag](docs/preview_tag.png) | ![Übersicht Nacht](docs/preview_overview_nacht.png) |
 
+Die Oberfläche gibt es auf **Deutsch und Englisch**:
+
+| Englisch: Übersicht | Englisch: Navigation |
+|---|---|
+| ![Overview English](docs/preview_overview_en.png) | ![Navigation English](docs/preview_tag_en.png) |
+
 Die Bilder sind echte Renderings des UI-Codes (`src/ui.cpp`) mit Beispieldaten,
 erzeugt auf dem PC mit `preview/build.sh`. Auf dem Gerät können Farben und Schärfe leicht abweichen.
 
@@ -66,10 +72,24 @@ Tidenmodell → signalk-tides ┼─► Signal K Server (Raspberry Pi, TLS-Port 
 5. Bord-WLAN, Signal-K-Host, HTTPS-Port und öffentliches CA-Zertifikat eintragen.
    Für Betrieb ohne Internet einen erreichbaren lokalen NTP-Server einstellen.
    Nach dem Speichern startet das Display neu und stellt selbst die Geräteanfrage.
-6. Am Signal-K-Server **Geräteanfragen erlauben** und die Anfrage „Kielio“ mit
-   **readonly / Leserechten** genehmigen. Für ein festes Display die Gültigkeit
-   **NEVER / nie** wählen. Dann entfällt die monatliche Token-Erneuerung;
-   der Gerätezugang bleibt am Server jederzeit widerrufbar.
+6. Das Smartphone wieder mit dem **Bord-WLAN** verbinden, den Signal-K-Adminbereich
+   öffnen und als Administrator anmelden. Unter **Security → Settings** muss
+   **Allow New Device Registration** eingeschaltet sein.
+7. Unter **Security → Access Requests** die Anfrage **Kielio - Borddisplay**
+   anklicken. Die **Client ID** kann mit der Geräte-ID auf der Kielio-Einrichtungsseite
+   verglichen werden.
+8. **Permissions: Read Only** und **Authentication Timeout: NEVER** einstellen,
+   dann **Approve** anklicken. Damit erhält das Display dauerhaft ausschließlich
+   Leserechte; der Token hat kein Ablaufdatum.
+9. Kielio übernimmt und speichert den Token automatisch und startet nochmals neu.
+   Danach zeigt die Kopfzeile **Signal K TLS** und die Messwerte erscheinen.
+   Ein manuelles Kopieren des Tokens ist nicht nötig; Administrator-Zugangsdaten
+   werden nur im Signal-K-Adminbereich eingegeben.
+
+Nach der Freigabe steht das Display unter **Security → Devices**. Dort lässt sich
+sein Zugang jederzeit widerrufen. Falls keine Anfrage erscheint, zuerst
+**Allow New Device Registration**, die WLAN-Verbindung und den Status auf dem
+Display prüfen. Die englischen Feldnamen beziehen sich auf den Signal-K-Adminbereich.
 
 WLAN, Server, CA, Geräte-ID und Token bleiben bei normalen Firmwareupdates und
 Neustarts erhalten. Die Standard-Firmware enthält keine persönlichen Zugangsdaten.
@@ -90,7 +110,10 @@ Bibliotheken LVGL 9.5, ArduinoJson und WebSockets automatisch herunter (mehrere 
 - **Kurz tippen:** Tag ↔ Nacht (Rotlicht)
 - **Lange drücken:** Beleuchtung aus; kurz tippen schaltet wieder ein
   (die Beleuchtung ist bei diesem Board nur ein/aus schaltbar, nicht dimmbar)
-- **Zahnrad unten rechts:** Einrichtung nach Bestätigung öffnen (Neustart).
+- **Zahnrad unten rechts:** Einrichtung nach Bestätigung öffnen (Neustart). Im selben
+  Dialog wechselt die Schaltfläche **English/Deutsch** die Sprache; das Display speichert
+  sie und startet neu. Auch der Setup-Bildschirm und die Setup-Webseite bieten die
+  Sprachwahl; die Webseite überträgt sie beim Speichern. Vorhandene Geräte bleiben auf Deutsch.
 - Werte, die länger als 15 s nicht kamen, werden ausgegraut (Tidenwerte ausgenommen).
 
 Die Batterieseite erkennt die ersten drei Batterieinstanzen aus Signal K automatisch.
@@ -323,6 +346,17 @@ Erledigte Grundlagen und nächste Schritte:
    Zertifikatsfehler auf dem Display testen. Anschließend die echten Batterie-,
    Motor- und Navigationsdaten am Bootsserver prüfen und das gelegentliche
    Zeilenzucken im Dauerlauf beobachten.
+6. [ ] **NMEA 2000 als alternative Datenquelle ergänzen:** Im Setup zwischen
+   Signal K über WLAN und direktem N2K-Empfang über die vorhandene CAN-Schnittstelle
+   des Waveshare 4.3B wählen. Zunächst einen rein mithörenden Modus vorsehen,
+   der ohne WLAN und Signal-K-Server arbeitet und dieselbe Oberfläche versorgt.
+   Navigations-, Batterie-, Motor- und Tankdaten einschließlich Instanzzuordnung,
+   Einheiten, ungültiger und veralteter Werte abbilden; Verbindungsstatus anpassen.
+   Anschluss, Terminierung und Stromversorgung dokumentieren und Empfang sowie
+   Wiederanlauf am echten N2K-Netz prüfen. Zusätzliche Serverwerte wie die bisherige
+   Tidenvorhersage sind im reinen N2K-Betrieb nicht automatisch verfügbar.
+   Gemeinsame Ansätze mit [NauticPinnace](https://github.com/Ranman86/NauticPinnace)
+   prüfen.
 
 ## Entwicklung und Beiträge
 
