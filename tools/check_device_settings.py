@@ -22,7 +22,18 @@ int main() {
   assert(validateSettings(s)==nullptr);
   std::string serialized=encodeSettings(s);DeviceSettings roundtrip;
   assert(decodeSettings(serialized.data(),serialized.size(),roundtrip));
-  assert(roundtrip.password==s.password && roundtrip.clientId==s.clientId);
+  assert(roundtrip.password==s.password && roundtrip.clientId==s.clientId && roundtrip.language=="de");
+  s.language="en";serialized=encodeSettings(s);
+  assert(decodeSettings(serialized.data(),serialized.size(),roundtrip) && roundtrip.language=="en");
+  {
+    // Settings stored before the language option still load, as German.
+    JsonDocument old;deserializeJson(old,serialized);old.remove("language");
+    std::string legacy;serializeJson(old,legacy);
+    assert(decodeSettings(legacy.data(),legacy.size(),roundtrip) && roundtrip.language=="de");
+    old["language"]="fr";legacy.clear();serializeJson(old,legacy);assert(!decodeSettings(legacy.data(),legacy.size(),roundtrip));
+    old["language"]=1;legacy.clear();serializeJson(old,legacy);assert(!decodeSettings(legacy.data(),legacy.size(),roundtrip));
+  }
+  s.language="de";
   assert(!decodeSettings("{}",2,roundtrip));
   assert(!decodeSettings(serialized.data(),serialized.size()-1,roundtrip));
   assert(!decodeSettings(serialized.data(),MAX_SETTINGS_BYTES+1,roundtrip));

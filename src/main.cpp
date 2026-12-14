@@ -59,6 +59,7 @@ bool signalKTls = SK_USE_TLS;
 static kielio::DeviceSettings settings;
 static bool setupMode = false;
 static volatile bool setupRequested = false, restartRequested = false;
+static volatile int languageRequested = -1;
 RTC_NOINIT_ATTR static uint32_t setupBootMagic[2];
 static constexpr uint32_t SETUP_MAGIC = 0x4B49454C;
 
@@ -76,6 +77,7 @@ static void halt(const char *msg) { Serial.println(msg); while (true) delay(1000
 
 void uiRequestSetup() { setupRequested = true; }
 void uiRequestRestart() { restartRequested = true; }
+void uiRequestLanguage(UiLanguage language) { languageRequested = language; }
 static void restartDevice(bool intoSetup = false) {
   // ESP.restart also touches flash/cache. Stop RGB before Wi-Fi shutdown events
   // and the reset sequence, including ordinary setup/back-button restarts.
@@ -253,6 +255,7 @@ void setup() {
   ESP_ERROR_CHECK(esp_lv_adapter_start());
 
   ESP_ERROR_CHECK(esp_lv_adapter_lock(-1));
+  uiSetLanguage(settings.language == "en" ? UI_EN : UI_DE);
   if (setupMode) uiBuildSetup(setupPortalSsid(), settings.setupPassword.c_str());
   else uiBuild();
   esp_lv_adapter_unlock();
@@ -269,6 +272,16 @@ void setup() {
 void loop() {
   if (setupRequested) restartDevice(true);
   if (restartRequested) restartDevice();
+  if (languageRequested >= 0) {
+    UiLanguage language = (UiLanguage)languageRequested; languageRequested = -1;
+    settings.language = language == UI_EN ? "en" : "de";
+    if (setupMode) {
+      // Not stored yet: the setup form sends the language with the other settings.
+      ESP_ERROR_CHECK(esp_lv_adapter_lock(-1));
+      uiSetLanguage(language); uiBuildSetup(setupPortalSsid(), settings.setupPassword.c_str());
+      esp_lv_adapter_unlock();
+    } else saveAndRestart();  // NVS writes need the RGB panel stopped first.
+  }
   static String serialCommand;
   while (Serial.available()) {
     char ch = Serial.read();

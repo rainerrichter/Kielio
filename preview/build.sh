@@ -36,6 +36,8 @@ BUILD
 mkdir -p ../docs
 build/preview ../docs
 build/preview ../docs setup
+build/preview ../docs en
+build/preview ../docs setup en
 # PPM -> PNG mit Python-Standardbibliothek; kein Pillow erforderlich.
 python3 - <<'PNG'
 import pathlib, struct, zlib

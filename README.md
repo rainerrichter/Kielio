@@ -25,6 +25,12 @@ Signal-K-Anzeige mit fünf Seiten: Navigation, Batterien, Motoren, Tanks und Üb
 |---|---|
 | ![Navigation Tag](docs/preview_tag.png) | ![Übersicht Nacht](docs/preview_overview_nacht.png) |
 
+Die Oberfläche gibt es auf **Deutsch und Englisch**:
+
+| Englisch: Übersicht | Englisch: Navigation |
+|---|---|
+| ![Overview English](docs/preview_overview_en.png) | ![Navigation English](docs/preview_tag_en.png) |
+
 Die Bilder sind echte Renderings des UI-Codes (`src/ui.cpp`) mit Beispieldaten,
 erzeugt auf dem PC mit `preview/build.sh`. Auf dem Gerät können Farben und Schärfe leicht abweichen.
 
@@ -104,7 +110,10 @@ Bibliotheken LVGL 9.5, ArduinoJson und WebSockets automatisch herunter (mehrere 
 - **Kurz tippen:** Tag ↔ Nacht (Rotlicht)
 - **Lange drücken:** Beleuchtung aus; kurz tippen schaltet wieder ein
   (die Beleuchtung ist bei diesem Board nur ein/aus schaltbar, nicht dimmbar)
-- **Zahnrad unten rechts:** Einrichtung nach Bestätigung öffnen (Neustart).
+- **Zahnrad unten rechts:** Einrichtung nach Bestätigung öffnen (Neustart). Im selben
+  Dialog wechselt die Schaltfläche **English/Deutsch** die Sprache; das Display speichert
+  sie und startet neu. Auch der Setup-Bildschirm und die Setup-Webseite bieten die
+  Sprachwahl; die Webseite überträgt sie beim Speichern. Vorhandene Geräte bleiben auf Deutsch.
 - Werte, die länger als 15 s nicht kamen, werden ausgegraut (Tidenwerte ausgenommen).
 
 Die Batterieseite erkennt die ersten drei Batterieinstanzen aus Signal K automatisch.

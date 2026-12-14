@@ -2,6 +2,12 @@
 #include <lvgl.h>
 
 enum UiPage { UI_NAVIGATION, UI_BATTERIES, UI_ENGINES, UI_TANKS, UI_OVERVIEW, UI_PAGE_COUNT };
+enum UiLanguage { UI_DE, UI_EN };
+
+// Display language. Set it before uiBuild()/uiBuildSetup(); the normal UI is not
+// rebuilt at runtime (a language change restarts the device).
+void uiSetLanguage(UiLanguage language);
+UiLanguage uiGetLanguage();
 
 void uiSetPage(UiPage page);
 UiPage uiGetPage();
@@ -23,4 +29,5 @@ void uiSetBacklight(bool on);
 // Application handles these outside LVGL callbacks.
 void uiRequestSetup();
 void uiRequestRestart();
+void uiRequestLanguage(UiLanguage language);
 void uiBuildSetup(const char *ssid, const char *password);
