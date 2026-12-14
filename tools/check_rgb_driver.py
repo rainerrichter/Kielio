@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Rainer Richter and contributors
+# SPDX-License-Identifier: Apache-2.0
 """Verify the pinned RGB source and both firmware link maps."""
 import hashlib
 from pathlib import Path

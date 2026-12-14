@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Rainer Richter and contributors
+# SPDX-License-Identifier: Apache-2.0
 """Create a private local CA, server certificate and readonly Signal K token."""
 import argparse
 import base64

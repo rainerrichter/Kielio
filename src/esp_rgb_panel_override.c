@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Rainer Richter and contributors
+// SPDX-License-Identifier: Apache-2.0
 /* Project-local RGB driver configuration for the pinned Arduino SDK.
  * Upstream source and license: lib/esp_lcd_rgb_override/README.md.
  */

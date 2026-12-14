@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Rainer Richter and contributors
+// SPDX-License-Identifier: Apache-2.0
 #include "setup_portal.h"
 #include <WiFi.h>
 #include <WebServer.h>

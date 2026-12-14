@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Rainer Richter and contributors
+// SPDX-License-Identifier: Apache-2.0
 // Local disposable TLS demo only. Never print tokens or run against a boat server.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

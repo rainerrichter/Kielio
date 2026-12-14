@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Rainer Richter and contributors
+// SPDX-License-Identifier: Apache-2.0
 /*
  * Kielio – Signal K Anzeige (Tide, Tiefe, Fahrt, Wind, Luftdruck)
  * Hardware: Waveshare ESP32-S3-Touch-LCD-4.3B(-BOX), 800x480, GT911-Touch

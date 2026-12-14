@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Rainer Richter and contributors
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 // Copy to ignored src/signalk_security.h. Never commit your token or firmware.
 // Device token from Signal K: raw token only, without "Bearer " or "JWT ".

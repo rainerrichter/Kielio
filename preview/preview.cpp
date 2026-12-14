@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Rainer Richter and contributors
+// SPDX-License-Identifier: Apache-2.0
 // Rendert die Kielio-Oberflaeche auf dem PC in PNG-Dateien.
 // Benutzt unveraendert src/ui.cpp und src/signalk.cpp; die Beispieldaten
 // laufen als echte Signal-K-Delta-Nachricht durch den Parser.

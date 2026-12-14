@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Rainer Richter and contributors
+// SPDX-License-Identifier: Apache-2.0
 // Startet den vorhandenen Signal-K-Server mit simulierten Kielio-Daten.
 // Aufruf: node tools/signalk_demo.cjs [Pfad/zum/signalk-server]
 const fs = require('node:fs');

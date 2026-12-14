@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Rainer Richter and contributors
+// SPDX-License-Identifier: Apache-2.0
 // Local test helper ONLY. Uses the private demo signing key; never prints tokens.
 const fs=require('node:fs');const path=require('node:path');const https=require('node:https');const crypto=require('node:crypto');
 const runtime=path.resolve(__dirname,'../.pio/signalk-demo-tls');
