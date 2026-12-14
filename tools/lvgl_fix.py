@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Rainer Richter and contributors
+# SPDX-License-Identifier: Apache-2.0
 # PlatformIO pre-Script: LVGLs ARM-Helium-Assemblerdatei passt nicht zum ESP32 (Xtensa).
 # Waveshare empfiehlt, sie zu deaktivieren. Wir benennen sie vor dem Build um.
 Import("env")

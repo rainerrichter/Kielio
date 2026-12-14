@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Rainer Richter and contributors
+# SPDX-License-Identifier: Apache-2.0
 """Check persistent configuration, setup access boundaries and pairing replies."""
 from pathlib import Path
 import subprocess

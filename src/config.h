@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Rainer Richter and contributors
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 #ifndef KIELIO_COMPILED_CONFIG
 #define KIELIO_COMPILED_CONFIG 0

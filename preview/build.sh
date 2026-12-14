@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Rainer Richter and contributors
+# SPDX-License-Identifier: Apache-2.0
 # Baut die PC-Vorschau mit den vorhandenen Projektbibliotheken (macOS/Linux).
 set -euo pipefail
 cd "$(dirname "$0")"

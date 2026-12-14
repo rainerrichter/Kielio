@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Rainer Richter and contributors
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 #include <Arduino.h>
 // Setup form in German and English. Texts live in the T table below; elements

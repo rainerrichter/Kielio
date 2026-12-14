@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Rainer Richter and contributors
+# SPDX-License-Identifier: Apache-2.0
 """Exercise the firmware's credential/downgrade/time gates on the host."""
 from pathlib import Path
 import subprocess

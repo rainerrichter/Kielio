@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Rainer Richter and contributors
+// SPDX-License-Identifier: Apache-2.0
 // Integration checks against the separately installed, running TLS demo.
 // Reads local credentials without printing them. Never use against a real boat.
 const assert = require('node:assert/strict');
